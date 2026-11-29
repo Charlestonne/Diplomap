@@ -72,8 +72,10 @@ def download_with_retries(
     last_error: Exception | None = None
     for attempt in range(1, retries + 1):
         try:
-            return download(url, destination), attempt
-        except (OSError, urllib.error.URLError) as error:
+            size = download(url, destination)
+            validate_zip(destination)
+            return size, attempt
+        except (OSError, urllib.error.URLError, zipfile.BadZipFile, ValueError) as error:
             last_error = error
             if attempt < retries:
                 time.sleep(RETRY_DELAY_SECONDS * attempt)
@@ -151,6 +153,11 @@ def download_range(
                     existing_size == entry["expected_size_bytes"]
                     and existing_md5 == entry["expected_md5"]
                 )
+                if existing_is_valid:
+                    try:
+                        validate_zip(destination)
+                    except (zipfile.BadZipFile, ValueError):
+                        existing_is_valid = False
                 existing_is_corrupt = not existing_is_valid
             if existing_is_valid:
                 size = destination.stat().st_size
@@ -159,7 +166,6 @@ def download_range(
             else:
                 size, attempts = download_with_retries(str(entry["url"]), destination)
                 row["attempts"] = attempts
-                validate_zip(destination)
                 row["status"] = "redownloaded_corrupt" if existing_is_corrupt else "downloaded"
             actual_md5 = md5_file(destination)
             row["size_bytes"] = size

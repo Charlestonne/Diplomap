@@ -1,9 +1,39 @@
 from datetime import date
 import io
+import zipfile
 
 import pytest
 
 from ingestion.gdelt_events import spike_week
+
+
+def test_download_with_retries_retries_invalid_zip(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    attempts = 0
+
+    def fake_download(url, destination):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            destination.write_bytes(b"not a zip file")
+        else:
+            with zipfile.ZipFile(destination, "w") as archive:
+                archive.writestr("events.csv", "event")
+        return destination.stat().st_size
+
+    monkeypatch.setattr(spike_week, "download", fake_download)
+    monkeypatch.setattr(spike_week.time, "sleep", lambda _: None)
+
+    size, completed_attempts = spike_week.download_with_retries(
+        "https://example.test/events.zip",
+        tmp_path / "events.zip",
+    )
+
+    assert size > 0
+    assert completed_attempts == 2
+    assert attempts == 2
 
 
 def test_iter_days_includes_both_endpoints_across_months() -> None:
