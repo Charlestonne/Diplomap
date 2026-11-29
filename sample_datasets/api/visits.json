@@ -11,11 +11,11 @@
       "iso3_code": "JPN",
       "country_name": "Japan"
     },
-    "visit_type_label": "state",
     "start_date_key": "2025-03-10",
     "end_date_key": "2025-03-12",
     "duration_days": 3,
     "is_multilateral": false,
+    "is_transit": false,
     "matched_in_gdelt": true
   },
   {
@@ -30,11 +30,11 @@
       "iso3_code": "DEU",
       "country_name": "Germany"
     },
-    "visit_type_label": "working",
     "start_date_key": "2025-04-02",
     "end_date_key": "2025-04-02",
     "duration_days": 1,
     "is_multilateral": false,
+    "is_transit": false,
     "matched_in_gdelt": false
   },
   {
@@ -49,11 +49,11 @@
       "iso3_code": "FRA",
       "country_name": "France"
     },
-    "visit_type_label": "working",
     "start_date_key": "2025-05-20",
     "end_date_key": "2025-05-21",
     "duration_days": 2,
     "is_multilateral": false,
+    "is_transit": null,
     "matched_in_gdelt": true
   },
   {
@@ -68,11 +68,11 @@
       "iso3_code": "JPN",
       "country_name": "Japan"
     },
-    "visit_type_label": "summit",
     "start_date_key": "2025-06-15",
     "end_date_key": "2025-06-17",
     "duration_days": 3,
     "is_multilateral": true,
+    "is_transit": false,
     "matched_in_gdelt": true
   }
 ]

@@ -1,7 +1,7 @@
 """Response schemas of the DiploMap API (task P1-12, Pydantic v2).
 
 Sources of truth for the field names (snake_case, same names as the columns):
-  - table_contracts/*.yml of this branch (dim_country, dim_leader, dim_visit_type, fact_visit);
+  - table_contracts/*.yml of this branch (dim_country, dim_leader, fact_visit, v_visit);
   - v_visit_event and v_kpi_visit contracts read, without merging, from
     origin/p4-model-views at commit 889a1a1507471cb2aebfebea098482c9d9075275
     (table_contracts/v_visit_event.yml, table_contracts/v_kpi_visit.yml);
@@ -45,16 +45,6 @@ class VisitWindow(str, Enum):
 
     PRE = "PRE"
     POST = "POST"
-
-
-class VisitTypeLabel(str, Enum):
-    """Closed list of dim_visit_type."""
-
-    state = "state"
-    working = "working"
-    summit = "summit"
-    ceremony = "ceremony"
-    unknown = "unknown"
 
 
 class NodeType(str, Enum):
@@ -107,18 +97,18 @@ class Leader(ApiModel):
 
 
 class VisitSummary(ApiModel):
-    """One row of fact_visit, with its leader and countries resolved."""
+    """One row of v_visit, with its leader and countries resolved."""
 
     visit_key: int = Field(description="Public identifier of the visit.")
     leader_id: LeaderId
     leader_name: str
     visitor_country: Country = Field(description="Country represented by the leader on the start date.")
     host_country: Country = Field(description="Country visited.")
-    visit_type_label: VisitTypeLabel
     start_date_key: date = Field(description="First day of the visit.")
     end_date_key: date = Field(description="Last day of the visit.")
     duration_days: int = Field(ge=1, description="Length in days, both ends included.")
-    is_multilateral: bool = Field(description="True for a multilateral event such as a summit.")
+    is_multilateral: bool | None = Field(description="True confirmed multilateral, false ruled out, null unknown.")
+    is_transit: bool | None = Field(description="True transit or stopover, false no matching wording, null no details.")
     matched_in_gdelt: bool = Field(description="True when GDELT also codes the visit (CAMEO 042 or 043).")
 
 
