@@ -12,11 +12,11 @@ SELECT v.visit_key,
        cv.country_name       AS visitor_country_name,
        ch.iso3_code          AS host_iso3,
        ch.country_name       AS host_country_name,
-       t.visit_type_label,
        v.start_date_key      AS start_date,
        v.end_date_key        AS end_date,
        v.duration_days,
        v.is_multilateral,
+       v.is_transit,
        v.matched_in_gdelt,
        v.pre_window_start,
        v.pre_window_end,
@@ -27,5 +27,4 @@ SELECT v.visit_key,
 FROM fact_visit v
 JOIN dim_leader     l  ON l.leader_key      = v.leader_key
 JOIN dim_country    cv ON cv.country_key    = v.visitor_country_key
-JOIN dim_country    ch ON ch.country_key    = v.host_country_key
-JOIN dim_visit_type t  ON t.visit_type_key  = v.visit_type_key;
+JOIN dim_country    ch ON ch.country_key    = v.host_country_key;

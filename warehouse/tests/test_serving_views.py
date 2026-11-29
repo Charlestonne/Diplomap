@@ -119,23 +119,23 @@ def test_attribution_matches_the_hand_computation():
 def test_v_visit_resolves_every_visit_to_readable_values():
     connection = build()
     rows = connection.execute(
-        "SELECT visit_key, leader_id, visitor_iso3, host_iso3, host_country_name, visit_type_label, start_date::VARCHAR "
+        "SELECT visit_key, leader_id, visitor_iso3, host_iso3, host_country_name, start_date::VARCHAR "
         "FROM v_visit ORDER BY visit_key"
     ).fetchall()
     assert rows == [
-        (1, "Q1", "FRA", "JPN", "Japan", "state", "2025-03-10"),
-        (2, "Q1", "FRA", "JPN", "Japan", "state", "2025-03-20"),
-        (3, "Q1", "FRA", "DEU", "Germany", "state", "2025-05-10"),
-        (4, "Q1", "FRA", "ITA", "Italy", "state", "2025-06-10"),
-        (5, "Q2", "JPN", "FRA", "France", "state", "2025-04-15"),
+        (1, "Q1", "FRA", "JPN", "Japan", "2025-03-10"),
+        (2, "Q1", "FRA", "JPN", "Japan", "2025-03-20"),
+        (3, "Q1", "FRA", "DEU", "Germany", "2025-05-10"),
+        (4, "Q1", "FRA", "ITA", "Italy", "2025-06-10"),
+        (5, "Q2", "JPN", "FRA", "France", "2025-04-15"),
     ]
     # Every other column is copied from fact_visit unchanged.
     assert connection.execute(
         """
         SELECT count(*) FROM v_visit w JOIN fact_visit v USING (visit_key)
-        WHERE (w.end_date, w.duration_days, w.is_multilateral, w.matched_in_gdelt, w.pre_window_start,
+        WHERE (w.end_date, w.duration_days, w.is_multilateral IS NOT DISTINCT FROM v.is_multilateral, w.is_transit IS NOT DISTINCT FROM v.is_transit, w.matched_in_gdelt, w.pre_window_start,
                w.pre_window_end, w.post_window_start, w.post_window_end, w.wiki_page_id, w.wiki_revision_id)
-            = (v.end_date_key, v.duration_days, v.is_multilateral, v.matched_in_gdelt, v.pre_window_start,
+            = (v.end_date_key, v.duration_days, TRUE, TRUE, v.matched_in_gdelt, v.pre_window_start,
                v.pre_window_end, v.post_window_start, v.post_window_end, v.wiki_page_id, v.wiki_revision_id)
         """
     ).fetchone()[0] == 5
