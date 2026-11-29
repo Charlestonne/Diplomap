@@ -19,7 +19,7 @@ test("a click on a visited country's marker opens its visit, with counts and fla
   fireEvent.click(await screen.findByRole("button", { name: "India, 1 visit" }));
 
   expect(await screen.findByRole("heading", { name: "France → India" })).toBeTruthy();
-  expect(screen.getByText("Working visit")).toBeTruthy();
+  expect(screen.getByText("Bilateral")).toBeTruthy();
   expect(screen.getByText("PRE: 3 events")).toBeTruthy();
   expect(screen.getByText(/Low volume/)).toBeTruthy();
   expect(card("Cooperative share")).toBe("Cooperative share\u00a0ⓘBefore67%After67%0 pp");

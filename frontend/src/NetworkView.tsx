@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { api, MOCK, useApi } from "./api";
 import { plural } from "./Globe";
-import { dateRange, flag, VISIT_TYPE } from "./GlobeView";
+import { dateRange, flag, visitKind } from "./GlobeView";
 import type { NetworkNode } from "./types";
 
 const [W, LX, CX, TOP, ROW] = [640, 160, 480, 40, 72]; // leader column x, country column x, row spacing
@@ -269,7 +269,7 @@ export default function NetworkView() {
                     {flag(v.host_country)} {v.host_country.country_name}
                   </td>
                   <td>
-                    <span className="pill">{VISIT_TYPE[v.visit_type_label]}</span>
+                    <span className="pill">{visitKind(v)}</span>
                   </td>
                   <td>{dateRange(v.start_date_key, v.end_date_key)}</td>
                 </tr>

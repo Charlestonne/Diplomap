@@ -7,7 +7,7 @@ import { alpha3ToAlpha2 } from "i18n-iso-countries";
 import { useState } from "react";
 import { api, MOCK, useApi } from "./api";
 import Globe, { plural } from "./Globe";
-import type { Country, Leader, VisitEvent, VisitKpis, VisitSummary, VisitTypeLabel } from "./types";
+import type { Country, Leader, VisitEvent, VisitKpis, VisitSummary } from "./types";
 
 export const SCOPE = { from: "2025-01-01", to: "2025-06-30" }; // visits of the first half of 2025 (report, §1)
 const DAYS = 15; // length of each window in v_visit_event
@@ -21,13 +21,9 @@ const signed = (day: number) => (day > 0 ? `+${day}` : `−${-day}`);
 export const flag = (country: Country) =>
   String.fromCodePoint(...[...(alpha3ToAlpha2(country.iso3_code) ?? "")].map((c) => 0x1f1a5 + c.charCodeAt(0)));
 
-export const VISIT_TYPE: Record<VisitTypeLabel, string> = {
-  state: "State visit",
-  working: "Working visit",
-  summit: "Summit",
-  ceremony: "Ceremony",
-  unknown: "Official visit",
-};
+// Kind of visit shown as a pill; null flags (unknown) fall back to "Visit".
+export const visitKind = (v: VisitSummary) =>
+  v.is_transit ? "Transit" : v.is_multilateral ? "Multilateral" : v.is_multilateral === false ? "Bilateral" : "Visit";
 
 // Root categories of the CAMEO codebook (DB/CAMEO.eventcodes.txt): the first two digits of an event code.
 const CAMEO_ROOT = [
@@ -213,7 +209,7 @@ function VisitDetails({ visitKey }: { visitKey: number }) {
               {from.country_name} → {to.country_name}
             </h2>
             <p className="muted">{dateRange(visit.start_date_key, visit.end_date_key)}</p>
-            <span className="pill">{VISIT_TYPE[visit.visit_type_label]}</span>
+            <span className="pill">{visitKind(visit)}</span>
           </div>
         </div>
         <h3>

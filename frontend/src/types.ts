@@ -23,19 +23,17 @@ export interface Leader {
 
 // GET /visits?leader_id=  and  GET /visits/{visit_key}
 
-export type VisitTypeLabel = "state" | "working" | "summit" | "ceremony" | "unknown";
-
 export interface VisitSummary {
   visit_key: number;
   leader_id: string;
   leader_name: string;
   visitor_country: Country;
   host_country: Country;
-  visit_type_label: VisitTypeLabel;
   start_date_key: string;
   end_date_key: string;
   duration_days: number;
-  is_multilateral: boolean;
+  is_multilateral: boolean | null; // null = unknown
+  is_transit: boolean | null; // null = no details
   matched_in_gdelt: boolean;
 }
 
