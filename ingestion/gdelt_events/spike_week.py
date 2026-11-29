@@ -1,4 +1,4 @@
-"""Download one complete week of GDELT event exports into the raw landing zone."""
+"""Download GDELT event exports for an inclusive UTC date range."""
 
 from __future__ import annotations
 
@@ -11,12 +11,14 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
+from collections.abc import Iterator
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 
 MASTERFILELIST_URL = "http://data.gdeltproject.org/gdeltv2/masterfilelist.txt"
 DEFAULT_START_DATE = date(2024, 12, 17)
+DEFAULT_END_DATE = date(2025, 8, 14)
 DOWNLOAD_RETRIES = 3
 RETRY_DELAY_SECONDS = 2
 
@@ -24,6 +26,14 @@ RETRY_DELAY_SECONDS = 2
 def parse_timestamp(value: str) -> datetime:
     """Parse a GDELT timestamp and return a timezone-aware UTC datetime."""
     return datetime.strptime(value, "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc)
+
+
+def iter_days(start_day: date, end_day: date) -> Iterator[date]:
+    """Yield every date in an inclusive range, rejecting reversed ranges."""
+    if end_day < start_day:
+        raise ValueError("end_day must be on or after start_day")
+    for offset in range((end_day - start_day).days + 1):
+        yield start_day + timedelta(days=offset)
 
 
 def md5_file(path: Path) -> str:
@@ -78,7 +88,10 @@ def validate_zip(path: Path) -> None:
 
 
 def fetch_masterfilelist(start_day: date, end_day: date) -> list[dict[str, object]]:
-    """Read the official catalog and select event exports for a seven-day period."""
+    """Read the official catalog and select event exports in an inclusive date range."""
+    if end_day < start_day:
+        raise ValueError("end_day must be on or after start_day")
+
     entries: list[dict[str, object]] = []
     with urllib.request.urlopen(MASTERFILELIST_URL, timeout=120) as response:
         for raw_line in response:
@@ -99,13 +112,17 @@ def fetch_masterfilelist(start_day: date, end_day: date) -> list[dict[str, objec
     return entries
 
 
-def download_week(
+def download_range(
     output_dir: Path,
     start_day: date,
     end_day: date,
     overwrite: bool,
 ) -> list[dict[str, object]]:
-    """Download catalogued event exports and return one manifest row per file."""
+    """Download all catalogued exports in an inclusive UTC date range."""
+    if end_day < start_day:
+        raise ValueError("end_day must be on or after start_day")
+
+    output_dir.mkdir(parents=True, exist_ok=True)
     rows: list[dict[str, object]] = []
     entries = fetch_masterfilelist(start_day, end_day)
     for entry in entries:
@@ -232,15 +249,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, default=Path("data/raw_landing/gdelt"))
     parser.add_argument("--start-date", type=date.fromisoformat, default=DEFAULT_START_DATE)
-    parser.add_argument("--end-date", type=date.fromisoformat)
+    parser.add_argument("--end-date", type=date.fromisoformat, default=DEFAULT_END_DATE)
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args()
 
-    end_day = args.end_date or (args.start_date + timedelta(days=6))
-    if end_day != args.start_date + timedelta(days=6):
-        parser.error("The spike must cover exactly seven consecutive days")
-    print(f"Downloading catalogued UTC days: {args.start_date} to {end_day}")
-    rows = download_week(args.output_dir, args.start_date, end_day, args.overwrite)
+    if args.end_date < args.start_date:
+        parser.error("--end-date must be on or after --start-date")
+    print(f"Downloading catalogued UTC days: {args.start_date} to {args.end_date}")
+    rows = download_range(args.output_dir, args.start_date, args.end_date, args.overwrite)
     write_manifest(args.output_dir, rows)
     failures = sum(not row["integrity_ok"] for row in rows)
     print(f"Files expected: {len(rows)}; integrity failures: {failures}")
