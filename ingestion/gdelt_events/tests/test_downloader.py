@@ -4,7 +4,7 @@ import zipfile
 
 import pytest
 
-from ingestion.gdelt_events import spike_week
+from ingestion.gdelt_events import downloader
 
 
 def test_download_with_retries_retries_invalid_zip(
@@ -23,10 +23,10 @@ def test_download_with_retries_retries_invalid_zip(
                 archive.writestr("events.csv", "event")
         return destination.stat().st_size
 
-    monkeypatch.setattr(spike_week, "download", fake_download)
-    monkeypatch.setattr(spike_week.time, "sleep", lambda _: None)
+    monkeypatch.setattr(downloader, "download", fake_download)
+    monkeypatch.setattr(downloader.time, "sleep", lambda _: None)
 
-    size, completed_attempts = spike_week.download_with_retries(
+    size, completed_attempts = downloader.download_with_retries(
         "https://example.test/events.zip",
         tmp_path / "events.zip",
     )
@@ -37,7 +37,7 @@ def test_download_with_retries_retries_invalid_zip(
 
 
 def test_iter_days_includes_both_endpoints_across_months() -> None:
-    assert list(spike_week.iter_days(date(2024, 12, 31), date(2025, 1, 2))) == [
+    assert list(downloader.iter_days(date(2024, 12, 31), date(2025, 1, 2))) == [
         date(2024, 12, 31),
         date(2025, 1, 1),
         date(2025, 1, 2),
@@ -46,7 +46,7 @@ def test_iter_days_includes_both_endpoints_across_months() -> None:
 
 def test_iter_days_rejects_reversed_range() -> None:
     with pytest.raises(ValueError, match="end_day must be on or after start_day"):
-        list(spike_week.iter_days(date(2025, 1, 2), date(2025, 1, 1)))
+        list(downloader.iter_days(date(2025, 1, 2), date(2025, 1, 1)))
 
 
 def test_fetch_masterfilelist_selects_all_days_inclusively(
@@ -62,13 +62,13 @@ def test_fetch_masterfilelist_selects_all_days_inclusively(
     ).encode()
 
     def fake_urlopen(url: str, timeout: int) -> io.BytesIO:
-        assert url == spike_week.MASTERFILELIST_URL
+        assert url == downloader.MASTERFILELIST_URL
         assert timeout == 120
         return io.BytesIO(catalog)
 
-    monkeypatch.setattr(spike_week.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(downloader.urllib.request, "urlopen", fake_urlopen)
 
-    entries = spike_week.fetch_masterfilelist(date(2024, 12, 31), date(2025, 1, 1))
+    entries = downloader.fetch_masterfilelist(date(2024, 12, 31), date(2025, 1, 1))
 
     assert [entry["timestamp_utc"] for entry in entries] == [
         "20241231000000",

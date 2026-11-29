@@ -20,7 +20,7 @@ with DAG(
             description="First UTC export day, including the 15-day pre-analysis window",
         ),
         "end_date": Param(
-            "2025-08-14",
+            "2025-03-14",
             type="string",
             format="date",
             description="Last export day: analysis/post-window end plus the 30-day reporting allowance",
@@ -35,7 +35,7 @@ with DAG(
         from datetime import date
         from pathlib import Path
 
-        from ingestion.gdelt_events.spike_week import (
+        from ingestion.gdelt_events.downloader import (
             download_range,
             iter_days,
             write_manifest,
@@ -65,7 +65,7 @@ with DAG(
 
         import duckdb
 
-        from ingestion.gdelt_events.spike_week import iter_days
+        from ingestion.gdelt_events.downloader import iter_days
         from warehouse.staging import load_gdelt_raw as loader
 
         raw_dir = Path("/data/raw_landing/gdelt")
