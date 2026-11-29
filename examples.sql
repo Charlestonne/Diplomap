@@ -1,255 +1,171 @@
+-- Business queries on the serving views of the published warehouse (warehouse/views/):
+-- v_visit, v_visit_event, v_kpi_visit. Run on the sample warehouse by warehouse/tests/test_examples_sql.py.
+-- Each statement ends with a semicolon and no comment contains one: the test splits the file on it.
+-- Windows are 15 days before and after a visit. v_kpi_visit flags a visit as low volume when a window has fewer than 10 events.
+
+-- BUILD kpi_visit_day. One row per visit and per day of its PRE and POST windows (15 + 15 rows), including days
+-- without event, so that sums stay exact. It is derived from the views and can be rebuilt at any time. It is a
+-- temporary table here, not part of schema.sql.
+-- day_offset: -15..-1 before the arrival, +1..+15 after the departure. is_window_overlapping: the day also belongs
+-- to a PRE or POST window of another visit of the same country pair, in either direction.
+create or replace temp table kpi_visit_day as
+with days as (
+   select v.visit_key,
+          'PRE' as window_period,
+          cast(g.d as date) as date_key,
+          cast(g.d as date) - v.start_date as day_offset
+     from v_visit v,
+          generate_series(v.pre_window_start, v.pre_window_end, interval 1 day) as g(d)
+   union all
+   select v.visit_key,
+          'POST',
+          cast(g.d as date),
+          cast(g.d as date) - v.end_date
+     from v_visit v,
+          generate_series(v.post_window_start, v.post_window_end, interval 1 day) as g(d)
+)
+select d.visit_key,
+       d.date_key,
+       d.window_period,
+       cast(d.day_offset as integer) as day_offset,
+       count(e.gdelt_event_id) as n_events,
+       count(e.gdelt_event_id) filter (where e.is_cooperative) as n_cooperative,
+       coalesce(sum(e.avg_tone), 0) as sum_avg_tone,
+       coalesce(sum(e.goldstein_scale), 0) as sum_goldstein,
+       exists (
+          select 1
+            from v_visit a
+            join v_visit o
+              on o.visit_key <> a.visit_key
+             and least(o.visitor_iso3, o.host_iso3) = least(a.visitor_iso3, a.host_iso3)
+             and greatest(o.visitor_iso3, o.host_iso3) = greatest(a.visitor_iso3, a.host_iso3)
+           where a.visit_key = d.visit_key
+             and d.date_key between o.pre_window_start and o.post_window_end
+             and d.date_key not between o.start_date and o.end_date
+       ) as is_window_overlapping
+  from days d
+  left join v_visit_event e
+    on e.visit_key = d.visit_key
+   and e.event_date_key = d.date_key
+ group by d.visit_key,
+          d.date_key,
+          d.window_period,
+          d.day_offset;
+
 -- BQ1. Where did each leader travel, and how often?
 -- This query lists each leader's destination countries, visit count, and total days spent there.
-select l.leader_name,
-       c.country_name as host_country,
+select leader_name,
+       host_country_name as host_country,
        count(*) as n_visits,
-       sum(v.duration_days) as days_on_site
-  from fact_visit v
-  join dim_leader l
-on l.leader_key = v.leader_key
-  join dim_country c
-on c.country_key = v.host_country_key
- group by l.leader_id,
-          l.leader_name,
-          c.country_name
- order by l.leader_name,
+       sum(duration_days) as days_on_site
+  from v_visit
+ group by leader_id,
+          leader_name,
+          host_country_name
+ order by leader_name,
           n_visits desc;
 
 -- BQ2. How did the media tone of bilateral GDELT events change before and after each visit?
 -- This query compares the average media tone and number of bilateral events before and after each visit.
-with w as (
-   select visit_key,
-          window_period,
-          sum(n_events) as n_events,
-          sum(sum_avg_tone) / nullif(
-             sum(n_events),
-             0
-          ) as mean_avg_tone
-     from kpi_visit_day
-    group by visit_key,
-             window_period
-)
-select l.leader_name,
-       c.country_name as host_country,
-       v.start_date_key,
-       pr.mean_avg_tone as tone_pre,
-       po.mean_avg_tone as tone_post,
-       po.mean_avg_tone - pr.mean_avg_tone as delta_avg_tone,
-       pr.n_events as n_pre,
-       po.n_events as n_post
-  from fact_visit v
-  join w pr
-on pr.visit_key = v.visit_key
-   and pr.window_period = 'PRE'
-  join w po
-on po.visit_key = v.visit_key
-   and po.window_period = 'POST'
-  join dim_leader l
-on l.leader_key = v.leader_key
-  join dim_country c
-on c.country_key = v.host_country_key
- order by delta_avg_tone desc nulls last;
+-- Tone is the tone of the articles, not of the relationship (warehouse/profiling/gdelt_measures.md).
+select v.leader_name,
+       v.host_country_name as host_country,
+       v.start_date,
+       k.tone_pre,
+       k.tone_post,
+       k.delta_tone,
+       k.n_events_pre as n_pre,
+       k.n_events_post as n_post,
+       k.is_low_volume
+  from v_kpi_visit k
+  join v_visit v
+    on v.visit_key = k.visit_key
+ order by k.delta_tone desc nulls last;
 
 -- BQ3. How did the cooperative or conflictual character of bilateral events change?
--- This query measures how cooperation (n_cooperative) and conflict indicators (sum_goldstein) changed between the pre-visit and post-visit periods.
-with w as (
-   select visit_key,
-          window_period,
-          sum(n_events) as n_events,
-          sum(sum_goldstein) / nullif(
-             sum(n_events),
-             0
-          ) as mean_goldstein,
-          sum(n_cooperative) * 1.0 / nullif(
-             sum(n_events),
-             0
-          ) as coop_share
-     from kpi_visit_day
-    group by visit_key,
-             window_period
-)
-select l.leader_name,
-       c.country_name as host_country,
-       v.start_date_key,
-       po.mean_goldstein - pr.mean_goldstein as delta_goldstein,
-       po.coop_share - pr.coop_share as delta_coop_share,
-       pr.n_events as n_pre,
-       po.n_events as n_post
-  from fact_visit v
-  join w pr
-on pr.visit_key = v.visit_key
-   and pr.window_period = 'PRE'
-  join w po
-on po.visit_key = v.visit_key
-   and po.window_period = 'POST'
-  join dim_leader l
-on l.leader_key = v.leader_key
-  join dim_country c
-on c.country_key = v.host_country_key
- order by delta_goldstein desc nulls last;
+-- This query measures how the cooperative share and the Goldstein mean changed between the pre-visit and post-visit periods.
+-- The cooperative share is the headline figure, Goldstein reflects the mix of event types.
+select v.leader_name,
+       v.host_country_name as host_country,
+       v.start_date,
+       k.delta_coop_share,
+       k.delta_goldstein,
+       k.n_events_pre as n_pre,
+       k.n_events_post as n_post,
+       k.is_low_volume,
+       k.has_overlap
+  from v_kpi_visit k
+  join v_visit v
+    on v.visit_key = k.visit_key
+ order by k.delta_coop_share desc nulls last;
 
 -- BQ4. Which bilateral events occurred around a visit, and which source URLs are attached?
--- This query returns the bilateral events surrounding a visit (parameter :visit_key), including their indicators and source URLs.
-select case
-   when e.event_date_key between v.pre_window_start and v.pre_window_end   then
-      'PRE'
-   when e.event_date_key between v.post_window_start and v.post_window_end then
-      'POST'
-       end as window_period,
+-- This query returns the bilateral events surrounding a visit (parameter $visit_key), including their indicators and source URLs.
+select e.visit_window as window_period,
+       e.day_offset,
        e.event_date_key,
-       t.cameo_code,
-       t.quad_class,
+       e.cameo_code,
+       e.is_cooperative,
        e.goldstein_scale,
        e.avg_tone,
        e.num_mentions,
        e.source_url
-  from fact_visit v
-  join fact_gdelt_event e
-on ( e.event_date_key between v.pre_window_start and v.pre_window_end
-    or e.event_date_key between v.post_window_start and v.post_window_end )
-   and ( ( e.actor1_country_key = v.visitor_country_key
-   and e.actor2_country_key = v.host_country_key )
-    or ( e.actor1_country_key = v.host_country_key
-   and e.actor2_country_key = v.visitor_country_key ) )
-  join dim_event_type t
-on t.event_type_key = e.event_type_key
- where v.visit_key = :visit_key
+  from v_visit_event e
+ where e.visit_key = $visit_key
  order by e.event_date_key,
           e.num_mentions desc;
 
 -- BQ5. How are leaders and countries connected through travel?
-/**
-Leader–country network: edges of the Network view 
-The Network view reads a graph projected from the star schema: one Leader node 
-per person and one Country node per country, linked by (Leader)-[:REPRESENTS]->(Country) 
-and (Leader)-[:VISITED {n_visits, first_visit}]->(Country), built from the BQ5 edge list. 
-Like the KPI table, it is derived and can be rebuilt at any time. 
-**/
-select l.leader_id,
-       l.leader_name,
-       cv.country_name as from_country,
-       ch.country_name as to_country,
+-- Edges of the Network view: one row per leader and pair of countries. The Neo4j projection
+-- (warehouse/diplomatic_graph/) rebuilds the same graph from the star schema.
+select leader_id,
+       leader_name,
+       visitor_country_name as from_country,
+       host_country_name as to_country,
        count(*) as n_visits,
-       min(v.start_date_key) as first_visit
-  from fact_visit v
-  join dim_leader l
-on l.leader_key = v.leader_key
-  join dim_country cv
-on cv.country_key = v.visitor_country_key
-  join dim_country ch
-on ch.country_key = v.host_country_key
- group by l.leader_id,
-          l.leader_name,
-          cv.country_name,
-          ch.country_name; 
+       min(start_date) as first_visit
+  from v_visit
+ group by leader_id,
+          leader_name,
+          visitor_country_name,
+          host_country_name
+ order by leader_name,
+          to_country;
 
-
-
--- Besides the graph, we could also look at the reciprocal visits between pairs of countries. 
-select ca.country_name as country_a,
-       cb.country_name as country_b,
-       v1.start_date_key as visit_a_to_b,
-       v2.start_date_key as return_visit_b_to_a
-  from fact_visit v1
-  join fact_visit v2
-on v2.visitor_country_key = v1.host_country_key
-   and v2.host_country_key = v1.visitor_country_key
-   and v2.start_date_key > v1.start_date_key
-  join dim_country ca
-on ca.country_key = v1.visitor_country_key
-  join dim_country cb
-on cb.country_key = v1.host_country_key
+-- BQ5b. Besides the graph, the reciprocal visits between pairs of countries.
+-- This query pairs each visit with a later visit in the opposite direction.
+select v1.visitor_country_name as country_a,
+       v1.host_country_name as country_b,
+       v1.start_date as visit_a_to_b,
+       v2.start_date as return_visit_b_to_a
+  from v_visit v1
+  join v_visit v2
+    on v2.visitor_iso3 = v1.host_iso3
+   and v2.host_iso3 = v1.visitor_iso3
+   and v2.start_date > v1.start_date
  order by visit_a_to_b;
 
-
--- KPI table: one row per visit and per day in its PRE and POST windows.
--- Each visit receives 15 PRE rows (before arrival) and 15 POST rows (after departure),
--- including days without matching events so that aggregate means remain exact.
--- n_events is counting the number of bilateral events on that day, depending on GDELT some events could be counted multiple times if they have multiple mentions
-
-/** 
-
-FOR EACH visit IN fact_visit:
-
-    DEFINE the PRE window:
-        from 15 days before the visit arrival date
-        to 1 day before the visit arrival date
-
-    DEFINE the POST window:
-        from 1 day after the visit departure date
-        to 15 days after the visit departure date
-
-    FOR EACH day IN the PRE window:
-
-        SET window_period = "PRE"
-        SET day_offset = number of days between the day and the arrival date
-        -- day_offset values: -15, -14, ..., -1
-
-        FIND all GDELT events:
-            - occurring on this day
-            - whose actors are the visitor and the host
-            - in either direction:
-                visitor -> host
-                host -> visitor
-
-        AGGREGATE the events:
-            n_events = number of events
-            sum_avg_tone = sum of the average tones
-            sum_goldstein = sum of the Goldstein scales
-            n_cooperative = number of cooperative events
-
-        IF no event exists:
-            SET all aggregate values to zero
-
-        SET is_window_overlapping = FALSE
-
-        FOR EACH other_visit IN fact_visit:
-
-            SKIP the current visit
-
-            IF the two visits involve the same pair of countries,
-            regardless of direction,
-            AND the current day belongs to the other visit's PRE or POST window:
-                SET is_window_overlapping = TRUE
-                STOP checking other visits
-
-        INSERT one row into kpi_visit_day
-
-
-    FOR EACH day IN the POST window:
-
-        SET window_period = "POST"
-        SET day_offset = number of days between the day and the departure date
-        -- day_offset values: 1, 2, ..., 15
-
-        FIND all GDELT events:
-            - occurring on this day
-            - whose actors are the visitor and the host
-            - in either direction:
-                visitor -> host
-                host -> visitor
-
-        AGGREGATE the events:
-            n_events = number of events
-            sum_avg_tone = sum of the average tones
-            sum_goldstein = sum of the Goldstein scales
-            n_cooperative = number of cooperative events
-
-        IF no event exists:
-            SET all aggregate values to zero
-
-        SET is_window_overlapping = FALSE
-
-        FOR EACH other_visit IN fact_visit:
-
-            SKIP the current visit
-
-            IF the two visits involve the same pair of countries,
-            regardless of direction,
-            AND the current day belongs to the other visit's PRE or POST window:
-                SET is_window_overlapping = TRUE
-                STOP checking other visits
-
-        INSERT one row into kpi_visit_day
-
-    **/
+-- KPI. The deltas of v_kpi_visit recomputed from kpi_visit_day, with the low-volume threshold of 10 events.
+-- It must give the same figures as v_kpi_visit (checked by the test).
+with w as (
+   select visit_key,
+          sum(n_events) filter (where window_period = 'PRE') as n_pre,
+          sum(n_events) filter (where window_period = 'POST') as n_post,
+          sum(sum_avg_tone) filter (where window_period = 'PRE') / nullif(sum(n_events) filter (where window_period = 'PRE'), 0) as tone_pre,
+          sum(sum_avg_tone) filter (where window_period = 'POST') / nullif(sum(n_events) filter (where window_period = 'POST'), 0) as tone_post,
+          sum(sum_goldstein) filter (where window_period = 'PRE') / nullif(sum(n_events) filter (where window_period = 'PRE'), 0) as goldstein_pre,
+          sum(sum_goldstein) filter (where window_period = 'POST') / nullif(sum(n_events) filter (where window_period = 'POST'), 0) as goldstein_post,
+          sum(n_cooperative) filter (where window_period = 'PRE') * 1.0 / nullif(sum(n_events) filter (where window_period = 'PRE'), 0) as coop_pre,
+          sum(n_cooperative) filter (where window_period = 'POST') * 1.0 / nullif(sum(n_events) filter (where window_period = 'POST'), 0) as coop_post
+     from kpi_visit_day
+    group by visit_key
+)
+select visit_key,
+       n_pre,
+       n_post,
+       tone_post - tone_pre as delta_tone,
+       goldstein_post - goldstein_pre as delta_goldstein,
+       coop_post - coop_pre as delta_coop_share,
+       least(n_pre, n_post) < 10 as is_low_volume
+  from w
+ order by visit_key;
