@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "DiploMap API",
-    "description": "Read-only API of the Globe and Network views. Contract only: the data routes answer 501.",
+    "description": "Read-only API of the Globe and Network views. DIPLOMAP_API_MODE=sample serves the contract samples; DIPLOMAP_API_MODE=warehouse reads the published DuckDB warehouse and Neo4j.",
     "version": "0.1.0"
   },
   "paths": {
@@ -85,8 +85,8 @@
               }
             }
           },
-          "501": {
-            "description": "Not implemented yet (contract only).",
+          "503": {
+            "description": "Warehouse or Neo4j unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -104,7 +104,7 @@
           "visits"
         ],
         "summary": "List the visits",
-        "description": "Visits of fact_visit (Globe view), ordered by start date, optionally for one leader.",
+        "description": "Visits of v_visit (Globe view), ordered by start date, optionally for one leader.",
         "operationId": "list_visits",
         "parameters": [
           {
@@ -152,11 +152,11 @@
                       "iso3_code": "JPN",
                       "country_name": "Japan"
                     },
-                    "visit_type_label": "state",
                     "start_date_key": "2025-03-10",
                     "end_date_key": "2025-03-12",
                     "duration_days": 3,
                     "is_multilateral": false,
+                    "is_transit": false,
                     "matched_in_gdelt": true
                   },
                   {
@@ -171,11 +171,11 @@
                       "iso3_code": "DEU",
                       "country_name": "Germany"
                     },
-                    "visit_type_label": "working",
                     "start_date_key": "2025-04-02",
                     "end_date_key": "2025-04-02",
                     "duration_days": 1,
                     "is_multilateral": false,
+                    "is_transit": false,
                     "matched_in_gdelt": false
                   },
                   {
@@ -190,11 +190,11 @@
                       "iso3_code": "FRA",
                       "country_name": "France"
                     },
-                    "visit_type_label": "working",
                     "start_date_key": "2025-05-20",
                     "end_date_key": "2025-05-21",
                     "duration_days": 2,
                     "is_multilateral": false,
+                    "is_transit": null,
                     "matched_in_gdelt": true
                   },
                   {
@@ -209,19 +209,19 @@
                       "iso3_code": "JPN",
                       "country_name": "Japan"
                     },
-                    "visit_type_label": "summit",
                     "start_date_key": "2025-06-15",
                     "end_date_key": "2025-06-17",
                     "duration_days": 3,
                     "is_multilateral": true,
+                    "is_transit": false,
                     "matched_in_gdelt": true
                   }
                 ]
               }
             }
           },
-          "501": {
-            "description": "Not implemented yet (contract only).",
+          "503": {
+            "description": "Warehouse or Neo4j unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -249,7 +249,7 @@
           "visits"
         ],
         "summary": "Get one visit",
-        "description": "One visit with the office of its leader, its PRE and POST windows and its lineage.",
+        "description": "One visit with the office of its leader, its PRE and POST windows and its lineage. In sample mode only visit 1 has a sample: visits 2 to 4 answer 404 \"no sample for visit k\".",
         "operationId": "get_visit",
         "parameters": [
           {
@@ -285,11 +285,11 @@
                     "iso3_code": "JPN",
                     "country_name": "Japan"
                   },
-                  "visit_type_label": "state",
                   "start_date_key": "2025-03-10",
                   "end_date_key": "2025-03-12",
                   "duration_days": 3,
                   "is_multilateral": false,
+                  "is_transit": false,
                   "matched_in_gdelt": true,
                   "position_title": "President",
                   "pre_window_start": "2025-02-23",
@@ -302,8 +302,8 @@
               }
             }
           },
-          "501": {
-            "description": "Not implemented yet (contract only).",
+          "503": {
+            "description": "Warehouse or Neo4j unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -341,7 +341,7 @@
           "visits"
         ],
         "summary": "Get the PRE vs POST indicators of one visit",
-        "description": "One row of v_kpi_visit. Null means and deltas when a window has no event; counts always present.",
+        "description": "One row of v_kpi_visit. Null means and deltas when a window has no event; counts always present. In sample mode only visit 1 has a sample: visits 2 to 4 answer 404 \"no sample for visit k\".",
         "operationId": "get_visit_kpis",
         "parameters": [
           {
@@ -384,8 +384,8 @@
               }
             }
           },
-          "501": {
-            "description": "Not implemented yet (contract only).",
+          "503": {
+            "description": "Warehouse or Neo4j unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -423,7 +423,7 @@
           "visits"
         ],
         "summary": "List the GDELT events attributed to one visit",
-        "description": "Rows of v_visit_event for the visit, ordered by event date: events of the PRE and POST windows.",
+        "description": "Rows of v_visit_event for the visit, ordered by event date: events of the PRE and POST windows. A visit without events answers an empty list. In sample mode only visit 1 has a sample: visits 2 to 4 answer 404 \"no sample for visit k\".",
         "operationId": "get_visit_events",
         "parameters": [
           {
@@ -561,8 +561,8 @@
               }
             }
           },
-          "501": {
-            "description": "Not implemented yet (contract only).",
+          "503": {
+            "description": "Warehouse or Neo4j unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -728,8 +728,8 @@
               }
             }
           },
-          "501": {
-            "description": "Not implemented yet (contract only).",
+          "503": {
+            "description": "Warehouse or Neo4j unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1252,9 +1252,6 @@
             "$ref": "#/components/schemas/Country",
             "description": "Country visited."
           },
-          "visit_type_label": {
-            "$ref": "#/components/schemas/VisitTypeLabel"
-          },
           "start_date_key": {
             "type": "string",
             "format": "date",
@@ -1274,9 +1271,28 @@
             "description": "Length in days, both ends included."
           },
           "is_multilateral": {
-            "type": "boolean",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Is Multilateral",
-            "description": "True for a multilateral event such as a summit."
+            "description": "True confirmed multilateral, false ruled out, null unknown."
+          },
+          "is_transit": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Transit",
+            "description": "True transit or stopover, false no matching wording, null no details."
           },
           "matched_in_gdelt": {
             "type": "boolean",
@@ -1338,11 +1354,11 @@
           "leader_name",
           "visitor_country",
           "host_country",
-          "visit_type_label",
           "start_date_key",
           "end_date_key",
           "duration_days",
           "is_multilateral",
+          "is_transit",
           "matched_in_gdelt",
           "position_title",
           "pre_window_start",
@@ -1654,9 +1670,6 @@
             "$ref": "#/components/schemas/Country",
             "description": "Country visited."
           },
-          "visit_type_label": {
-            "$ref": "#/components/schemas/VisitTypeLabel"
-          },
           "start_date_key": {
             "type": "string",
             "format": "date",
@@ -1676,9 +1689,28 @@
             "description": "Length in days, both ends included."
           },
           "is_multilateral": {
-            "type": "boolean",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Is Multilateral",
-            "description": "True for a multilateral event such as a summit."
+            "description": "True confirmed multilateral, false ruled out, null unknown."
+          },
+          "is_transit": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Transit",
+            "description": "True transit or stopover, false no matching wording, null no details."
           },
           "matched_in_gdelt": {
             "type": "boolean",
@@ -1694,27 +1726,15 @@
           "leader_name",
           "visitor_country",
           "host_country",
-          "visit_type_label",
           "start_date_key",
           "end_date_key",
           "duration_days",
           "is_multilateral",
+          "is_transit",
           "matched_in_gdelt"
         ],
         "title": "VisitSummary",
-        "description": "One row of fact_visit, with its leader and countries resolved."
-      },
-      "VisitTypeLabel": {
-        "type": "string",
-        "enum": [
-          "state",
-          "working",
-          "summit",
-          "ceremony",
-          "unknown"
-        ],
-        "title": "VisitTypeLabel",
-        "description": "Closed list of dim_visit_type."
+        "description": "One row of v_visit, with its leader and countries resolved."
       },
       "VisitWindow": {
         "type": "string",

@@ -10,11 +10,11 @@
     "iso3_code": "JPN",
     "country_name": "Japan"
   },
-  "visit_type_label": "state",
   "start_date_key": "2025-03-10",
   "end_date_key": "2025-03-12",
   "duration_days": 3,
   "is_multilateral": false,
+  "is_transit": false,
   "matched_in_gdelt": true,
   "position_title": "President",
   "pre_window_start": "2025-02-23",
