@@ -1,21 +1,16 @@
 {{ config(materialized='table', alias='fact_gdelt_event') }}
 
+-- Candidates left by the quality gate. Built without the gate (plain `dbt build`), unresolved rows remain and the
+-- not_null tests of schema.yml fail: nothing is dropped silently.
+
 select
-    event.gdelt_event_id,
-    event_date.date_key as event_date_key,
-    actor1.country_key as actor1_country_key,
-    actor2.country_key as actor2_country_key,
-    event_type.event_type_key,
-    event.source_url,
-    event.goldstein_scale,
-    event.avg_tone,
-    event.num_mentions
-from {{ source('warehouse_staging', 'stg_gdelt_event') }} as event
-join {{ ref('dim_date') }} as event_date
-  on event_date.date_key = event.event_date
-join {{ ref('dim_country') }} as actor1
-  on actor1.cameo_code = event.actor1_country_code
-join {{ ref('dim_country') }} as actor2
-  on actor2.cameo_code = event.actor2_country_code
-join {{ ref('dim_event_type') }} as event_type
-  on event_type.cameo_code = event.event_code
+    gdelt_event_id,
+    resolved_date_key as event_date_key,
+    actor1_country_key,
+    actor2_country_key,
+    event_type_key,
+    source_url,
+    goldstein_scale,
+    avg_tone,
+    num_mentions
+from {{ ref('stg_fact_gdelt') }}

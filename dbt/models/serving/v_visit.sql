@@ -1,5 +1,10 @@
 {{ config(materialized='view', alias='v_visit') }}
 
+-- v_visit: one row per visit, with its keys resolved to readable values (routes /visits and /visits/{visit_key}).
+-- The leader columns come from the dim_leader version valid on the start date (fact_visit.leader_key), so
+-- leader_name and position_title are those of the office held during the visit.
+-- Inner joins are safe: every key of fact_visit is NOT NULL and a foreign key.
+
 select
     visit.visit_key,
     leader.leader_id,

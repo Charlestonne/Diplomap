@@ -19,13 +19,21 @@ exist in the DuckDB file selected by `DBT_DUCKDB_PATH` (or the default
 `/data/warehouse/warehouse_build.duckdb`). The `main` schema is used so that
 dbt models and the existing Python readers share the same relations.
 
-Run locally after staging has been loaded:
+Run locally after staging has been loaded (same entry point as the Airflow task):
 
 ```bash
-DBT_DUCKDB_PATH=data/warehouse/warehouse_build.duckdb \
-  .venv/bin/dbt build --project-dir dbt --profiles-dir dbt --target warehouse \
-  --vars '{"analysis_start_date":"2025-01-01","analysis_end_date":"2025-06-30","analysis_window_days":15,"cameo_eventcodes_file":"DB/CAMEO.eventcodes.txt"}'
+make dbt-build    # python -m warehouse.dbt_build --database data/warehouse/warehouse_build.duckdb
 ```
+
+`warehouse/dbt_build.py` runs dbt in two phases with the quality gate in between: phase 1 builds the
+dimensions and the candidate facts `stg_fact_gdelt` and `stg_fact_visit` (unresolved keys left NULL), the gate
+moves the invalid rows to `quality_quarantine` (rules `gdelt_10..12` and `visit_01..07`), phase 2 builds the facts
+from the cleaned candidates, the serving views and their tests. A plain `dbt build` skips the gate: invalid rows
+then fail the tests of the facts instead of being dropped silently.
+
+The serving views (`warehouse/views/build_views.py`), `warehouse/dimensions_and_facts/build_facts.py` and the
+tests run the SQL of these models directly, through
+`warehouse.dbt_build.render_model`: there is no second copy of the transformation SQL.
 
 The production models are full-refresh tables for the current moderate data
 volume. Re-running `dbt build` replaces the same relations deterministically;

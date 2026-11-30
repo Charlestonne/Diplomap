@@ -37,10 +37,10 @@ INSERT INTO stg_gdelt_event VALUES
     (DATE '2025-03-31', 'JPN', 'FRA', '043'),   -- matches visit 2 (reversed pair, last day)
     (DATE '2025-04-03', 'DEU', 'JPN', '040'),   -- not a visit code
     (DATE '2025-04-05', 'DEU', 'JPN', '042');   -- the day after visit 3
-CREATE TABLE stg_visit (leader_id VARCHAR, host_country_iso3 VARCHAR, start_date DATE, end_date DATE,
+CREATE TABLE test_visit (leader_id VARCHAR, host_country_iso3 VARCHAR, start_date DATE, end_date DATE,
                         is_multilateral BOOLEAN, is_transit BOOLEAN,
                         wiki_page_id BIGINT, wiki_revision_id BIGINT);
-INSERT INTO stg_visit VALUES
+INSERT INTO test_visit VALUES
     -- valid
     ('Q1', 'JPN', DATE '2025-02-10', DATE '2025-02-12', NULL, NULL, 100, 1),  -- unknown flags are accepted
     ('Q1', 'JPN', DATE '2025-03-31', DATE '2025-04-01', FALSE, FALSE, 100, 1),  -- last day of version 10
@@ -53,6 +53,12 @@ INSERT INTO stg_visit VALUES
     ('Q1', 'JPN', DATE '2025-06-29', DATE '2025-07-20', FALSE, FALSE, 100, 1),     -- visit_05
     ('Q1', 'DEU', DATE '2025-01-20', DATE '2025-01-21', FALSE, FALSE, NULL, 1),     -- visit_06: missing Wikipedia page id
     ('Q1', 'JPN', DATE '2025-02-10', DATE '2025-02-12', FALSE, FALSE, 100, 0);     -- visit_07 (older revision)
+CREATE VIEW stg_visit AS
+SELECT 'c1' AS collection_id, leader_id AS leader_qid, host_country_iso3, start_date, end_date,
+       end_date - start_date + 1 AS duration_days, is_multilateral, is_transit, 'en' AS wiki_language,
+       wiki_page_id, wiki_revision_id, 0 AS source_table_index, rowid AS source_row_index,
+       TIMESTAMPTZ '2025-01-01' AS loaded_at
+FROM test_visit;
 """
 
 

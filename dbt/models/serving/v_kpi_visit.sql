@@ -1,5 +1,12 @@
 {{ config(materialized='view', alias='v_kpi_visit') }}
 
+-- v_kpi_visit: one row per visit, PRE vs POST indicators computed on v_visit_event.
+-- Reading of the measures: warehouse/profiling/gdelt_measures.md (P2-11).
+--   tone       = media tone of the articles that reported the events, not the tone of the relationship;
+--   goldstein  = mix of event types, not their intensity; a visit mechanically adds cooperative events;
+--   coop_share = share of cooperative events (quad class 1-2); same signal as Goldstein, easier to read.
+-- Means are per event (not weighted by mentions). A window with no event gives NULL means and NULL deltas.
+
 with window_measures as (
     select
         visit.visit_key,
@@ -28,7 +35,10 @@ select
     measures.goldstein_pre,
     measures.goldstein_post,
     measures.goldstein_post - measures.goldstein_pre as delta_goldstein,
+    -- ponytail: threshold of 10 events proposed in gdelt_measures.md, to revisit on the real visits.
     least(measures.n_events_pre, measures.n_events_post) < 10 as is_low_volume,
+    -- Another visit of the same country pair (either direction) whose PRE..POST span meets this one:
+    -- some events are attributed to both visits and their effects cannot be separated.
     exists (
         select 1
         from {{ ref('fact_visit') }} as other_visit

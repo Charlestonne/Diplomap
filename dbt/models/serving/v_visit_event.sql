@@ -1,5 +1,12 @@
 {{ config(materialized='view', alias='v_visit_event') }}
 
+-- v_visit_event: GDELT events attributed to a visit, one row per (visit, event). Rules fixed at C-02:
+--   1. the pair is the visitor and host countries of the visit, in either direction (actor 1 or actor 2);
+--   2. the pair is between countries, not leaders: any event between the two states counts;
+--   3. multilateral visits are treated the same way: only the visitor-host pair, not the other participants;
+--   4. overlapping windows are left as is: an event inside the windows of two visits is attributed to both.
+-- An event is kept when its date is inside the PRE or the POST window; events during the visit days are not.
+
 select
     visit.visit_key,
     event.gdelt_event_id,

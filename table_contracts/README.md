@@ -35,7 +35,7 @@ The unresolved country codes are listed for P3 in `warehouse/profiling/unresolve
 
 ### C-02 decisions (2026-11-09)
 
-How a GDELT event is attributed to a visit. Applied in `warehouse/views/v_visit_event.sql`; tested against a
+How a GDELT event is attributed to a visit. Applied in `dbt/models/serving/v_visit_event.sql`; tested against a
 hand-computed set in `warehouse/tests/test_serving_views.py`.
 
 | Question | Decision |

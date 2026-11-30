@@ -39,12 +39,18 @@ INSERT INTO dim_leader VALUES (1, 'Q1', 'Leader A', 'President', 1, DATE '2020-0
 INSERT INTO dim_date
 SELECT CAST(d AS DATE), year(d), month(d), week(d), day(d)
 FROM generate_series(DATE '2024-12-17', DATE '2025-07-15', INTERVAL 1 DAY) AS t(d);
-CREATE TABLE stg_visit (leader_id VARCHAR, host_country_iso3 VARCHAR, start_date DATE, end_date DATE,
+CREATE TABLE test_visit (leader_id VARCHAR, host_country_iso3 VARCHAR, start_date DATE, end_date DATE,
                         is_multilateral BOOLEAN, is_transit BOOLEAN,
                         wiki_page_id BIGINT, wiki_revision_id BIGINT);
-INSERT INTO stg_visit VALUES
+INSERT INTO test_visit VALUES
     ('Q1', 'JPN', DATE '2025-03-10', DATE '2025-03-12', FALSE, FALSE, 100, 1),
     ('Q9', 'JPN', DATE '2025-03-10', DATE '2025-03-12', FALSE, FALSE, 100, 1);
+CREATE VIEW stg_visit AS
+SELECT 'c1' AS collection_id, leader_id AS leader_qid, host_country_iso3, start_date, end_date,
+       end_date - start_date + 1 AS duration_days, is_multilateral, is_transit, 'en' AS wiki_language,
+       wiki_page_id, wiki_revision_id, 0 AS source_table_index, rowid AS source_row_index,
+       TIMESTAMPTZ '2025-01-01' AS loaded_at
+FROM test_visit;
 CREATE TABLE stg_gdelt_event (event_date DATE, actor1_country_code VARCHAR, actor2_country_code VARCHAR,
                               event_code VARCHAR);
 INSERT INTO stg_gdelt_event VALUES (DATE '2025-03-11', 'FRA', 'JPN', '042');

@@ -2,6 +2,9 @@
 (warehouse/publish.py publishes it as diplomap.duckdb).
 
     python warehouse/views/build_views.py --database data/warehouse/warehouse_build.duckdb
+
+The SQL is the one of the dbt models (dbt/models/serving), rendered by warehouse.dbt_build.render_model, so the
+sample pipeline and the tests run exactly the views that dbt builds in production.
 """
 
 from __future__ import annotations
@@ -11,14 +14,15 @@ from pathlib import Path
 
 import duckdb
 
-HERE = Path(__file__).resolve().parent
+from warehouse.dbt_build import render_model
+
 VIEWS = ["v_visit", "v_visit_event", "v_kpi_visit"]   # dependency order
 
 
 def build_views(connection: duckdb.DuckDBPyConnection) -> None:
     """Create or replace every serving view."""
     for view in VIEWS:
-        connection.execute((HERE / f"{view}.sql").read_text())
+        connection.execute(f"CREATE OR REPLACE VIEW {view} AS\n{render_model(view)}")
 
 
 def main() -> int:

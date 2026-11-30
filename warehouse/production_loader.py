@@ -1,44 +1,13 @@
-import argparse
-import json
+"""Helpers shared by the warehouse build: analysis configuration and production row counts.
+
+The production tables themselves are built by dbt (dbt/, run by warehouse/dbt_build.py).
+"""
+
 from pathlib import Path
 
 import yaml
 
-from warehouse.duckdb_client import DEFAULT_DATABASE, execute_sql_file, open_database
-
-
-# Compatibility loader for local/legacy tests. The Airflow warehouse DAG now
-# uses dbt/models for the production transformations and tests.
-
-WAREHOUSE_DIRECTORY = Path(__file__).resolve().parent
-SCHEMA_FILE = WAREHOUSE_DIRECTORY / "dimensions_and_facts/schema.sql"
-DIMENSIONS_FILE = WAREHOUSE_DIRECTORY / "dimensions_and_facts/dimensions.sql"
-FACTS_FILE = WAREHOUSE_DIRECTORY / "dimensions_and_facts/facts.sql"
-CAMEO_EVENTCODES_FILE = WAREHOUSE_DIRECTORY.parent / "DB/CAMEO.eventcodes.txt"
-DEFAULT_ANALYSIS_CONFIG = WAREHOUSE_DIRECTORY.parent / "ingestion/config/analysis.yaml"
-
-
-def load_production(database_path=DEFAULT_DATABASE, analysis_config=DEFAULT_ANALYSIS_CONFIG):
-    """Rebuild production tables from the current DuckDB staging snapshot"""
-    analysis = read_analysis_config(analysis_config)
-    with open_database(database_path) as connection:
-        connection.execute("BEGIN TRANSACTION")
-        try:
-            set_analysis_variables(connection, analysis)
-            connection.execute(
-                "SET VARIABLE cameo_eventcodes_file = ?",
-                [str(CAMEO_EVENTCODES_FILE)],
-            )
-            execute_sql_file(connection, SCHEMA_FILE)
-            execute_sql_file(connection, DIMENSIONS_FILE)
-            execute_sql_file(connection, FACTS_FILE)
-            validate_windows(connection, analysis["window_days"])
-            summary = production_summary(connection)
-            connection.execute("COMMIT")
-        except Exception:
-            connection.execute("ROLLBACK")
-            raise
-    return {"database_path": str(database_path), "tables": summary}
+DEFAULT_ANALYSIS_CONFIG = Path(__file__).resolve().parents[1] / "ingestion/config/analysis.yaml"
 
 
 def read_analysis_config(config_path):
@@ -58,28 +27,6 @@ def read_analysis_config(config_path):
     }
 
 
-def set_analysis_variables(connection, analysis):
-    connection.execute("SET VARIABLE analysis_start_date = ?", [analysis["start_date"]])
-    connection.execute("SET VARIABLE analysis_end_date = ?", [analysis["end_date"]])
-    connection.execute("SET VARIABLE analysis_window_days = ?", [analysis["window_days"]])
-
-
-def validate_windows(connection, window_days):
-    invalid_count = connection.execute(
-        """
-        SELECT count(*)
-        FROM fact_visit
-        WHERE pre_window_start <> start_date_key - ?
-           OR pre_window_end <> start_date_key - 1
-           OR post_window_start <> end_date_key + 1
-           OR post_window_end <> end_date_key + ?
-        """,
-        [window_days, window_days],
-    ).fetchone()[0]
-    if invalid_count:
-        raise ValueError(f"{invalid_count} fact_visit rows have invalid analysis windows")
-
-
 def production_summary(connection):
     table_names = (
         "dim_country", "dim_date", "dim_event_type",
@@ -89,15 +36,3 @@ def production_summary(connection):
         table_name: connection.execute(f"SELECT count(*) FROM {table_name}").fetchone()[0]
         for table_name in table_names
     }
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Build DuckDB production dimensions and facts")
-    parser.add_argument("--database", default=DEFAULT_DATABASE)
-    parser.add_argument("--analysis-config", default=DEFAULT_ANALYSIS_CONFIG)
-    arguments = parser.parse_args()
-    print(json.dumps(load_production(arguments.database, arguments.analysis_config), indent=2))
-
-
-if __name__ == "__main__":
-    main()

@@ -57,10 +57,7 @@ dbt-parse:
 		--target-path /tmp/diplomap-dbt-parse-target --log-path /tmp/diplomap-dbt-logs
 
 dbt-build:
-	DBT_DUCKDB_PATH=$(DBT_DATABASE) $(DBT) build --project-dir dbt --profiles-dir dbt --target warehouse \
-		--target-path /tmp/diplomap-dbt-target \
-		--log-path /tmp/diplomap-dbt-logs \
-		--vars '{"analysis_start_date":"2025-01-01","analysis_end_date":"2025-06-30","analysis_window_days":15,"cameo_eventcodes_file":"DB/CAMEO.eventcodes.txt"}'
+	DBT_EXECUTABLE=$(DBT) $(PYTHON) -m warehouse.dbt_build --database $(DBT_DATABASE)
 
 enable:
 	$(AIRFLOW_EXEC) dags unpause diplomap_ingest_wikipedia

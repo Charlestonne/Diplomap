@@ -120,41 +120,10 @@ with DAG(
 
     @task(pool="duckdb_writer")
     def run_dbt_production_build() -> dict:
-        """Build dimensions, facts, serving views and dbt tests in DuckDB."""
-        import json
-        import os
-        import subprocess
-        from pathlib import Path
+        """Build dimensions, facts, serving views and dbt tests, with the GDELT fact quality gate in between."""
+        from warehouse.dbt_build import build
 
-        import yaml
-
-        from warehouse.production_loader import production_summary
-        from warehouse.duckdb_client import open_database
-
-        analysis_path = Path("/opt/diplomap/ingestion/config/analysis.yaml")
-        analysis = yaml.safe_load(analysis_path.read_text(encoding="utf-8"))
-        variables = {
-            "analysis_start_date": str(analysis["start_date"]),
-            "analysis_end_date": str(analysis["end_date"]),
-            "analysis_window_days": int(analysis["window_days"]),
-            "cameo_eventcodes_file": "/opt/diplomap/DB/CAMEO.eventcodes.txt",
-        }
-        environment = {
-            **os.environ,
-            "DBT_DUCKDB_PATH": BUILD,
-        }
-        command = [
-            "dbt", "build",
-            "--project-dir", "/opt/diplomap/dbt",
-            "--profiles-dir", "/opt/diplomap/dbt",
-            "--target", "warehouse",
-            "--target-path", "/tmp/diplomap-dbt-target",
-            "--log-path", "/tmp/diplomap-dbt-logs",
-            "--vars", json.dumps(variables),
-        ]
-        subprocess.run(command, check=True, env=environment)
-        with open_database(BUILD) as connection:
-            return production_summary(connection)
+        return build(BUILD)
 
     @task(pool="duckdb_writer")
     def validate_production_warehouse() -> dict:

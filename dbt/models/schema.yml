@@ -40,6 +40,9 @@ models:
                 to: ref('dim_country')
                 field: country_key
 
+  - name: stg_fact_visit
+    description: "Candidate visits, unresolved keys left NULL for the quality gate (rules visit_01..07)."
+
   - name: fact_visit
     description: "One row per leader, host country and visit."
     columns:
@@ -81,6 +84,9 @@ models:
                 to: ref('dim_date')
                 field: date_key
 
+  - name: stg_fact_gdelt
+    description: "Candidate GDELT facts, unresolved keys left NULL for the quality gate (rules gdelt_10..12)."
+
   - name: fact_gdelt_event
     description: "One row per resolved GDELT event."
     columns:
@@ -100,6 +106,20 @@ models:
               arguments:
                 to: ref('dim_event_type')
                 field: event_type_key
+      - name: actor1_country_key
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_country')
+                field: country_key
+      - name: actor2_country_key
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_country')
+                field: country_key
 
   - name: v_visit
     description: "Serving view exposing readable visit attributes."

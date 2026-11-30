@@ -4,6 +4,7 @@ import duckdb
 import pandas as pd
 import pytest
 
+from warehouse.dbt_build import render_model
 from warehouse.staging.country_reference import (
     build_country_reference,
     load_country_reference,
@@ -58,29 +59,9 @@ def test_dimensions_use_reference_fips_without_wikidata_country_staging(tmp_path
     monkeypatch.chdir(tmp_path)
     try:
         load_country_reference(connection, cameo_file, countrycode_file)
-        connection.execute(
-            """
-            CREATE TABLE stg_leader (
-                leader_qid VARCHAR,
-                leader_name VARCHAR,
-                position_title VARCHAR,
-                represented_country_iso3 VARCHAR,
-                valid_from DATE,
-                valid_to DATE
-            )
-            """
-        )
-        connection.execute((ROOT / "warehouse/dimensions_and_facts/schema.sql").read_text())
-        connection.execute(
-            "SET VARIABLE cameo_eventcodes_file = ?",
-            [str(ROOT / "DB/CAMEO.eventcodes.txt")],
-        )
-        connection.execute("SET VARIABLE analysis_start_date = '2025-01-01'")
-        connection.execute("SET VARIABLE analysis_end_date = '2025-01-31'")
-        connection.execute("SET VARIABLE analysis_window_days = 1")
-        connection.execute(
-            (ROOT / "warehouse/dimensions_and_facts/dimensions.sql").read_text()
-        )
+        variables = {"cameo_eventcodes_file": str(ROOT / "DB/CAMEO.eventcodes.txt")}
+        for model in ("dim_country", "dim_event_type"):
+            connection.execute(f"CREATE TABLE {model} AS {render_model(model, variables)}")
 
         assert connection.execute(
             "SELECT country_name, iso3_code, fips_code, cameo_code, region FROM dim_country"
