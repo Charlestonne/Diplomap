@@ -24,6 +24,9 @@ x-airflow-common: &airflow-common
     AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-webserver:8080/execution/
     AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
     PYTHONPATH: /opt/diplomap
+    # Keep MediaWiki requests deliberately below the API rate limit.
+    WIKIMEDIA_REQUEST_INTERVAL: ${WIKIMEDIA_REQUEST_INTERVAL:-1.0}
+    WIKIMEDIA_USER_AGENT: ${WIKIMEDIA_USER_AGENT:-Diplomap/1.0 (research project; see repository)}
   volumes:
     - ./orchestration/dags:/opt/airflow/dags:ro
     - ./ingestion:/opt/diplomap/ingestion:ro
