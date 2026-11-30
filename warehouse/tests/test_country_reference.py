@@ -85,5 +85,8 @@ def test_dimensions_use_reference_fips_without_wikidata_country_staging(tmp_path
         assert connection.execute(
             "SELECT country_name, iso3_code, fips_code, cameo_code, region FROM dim_country"
         ).fetchone() == ("French Republic", "FRA", "FR", "FRA", "Europe")
+        assert connection.execute(
+            "SELECT event_description FROM dim_event_type WHERE cameo_code = '042'"
+        ).fetchone() == ("Make a visit",)
     finally:
         connection.close()

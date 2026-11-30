@@ -15,6 +15,7 @@ The fake Neo4j driver returns rows shaped like P4's queries.cypher for the same 
 
 from __future__ import annotations
 
+import csv
 import sys
 from datetime import date
 from pathlib import Path
@@ -48,6 +49,11 @@ def populate(connection: duckdb.DuckDBPyConnection, events: list[dict] | None = 
     """Create the star schema and the views, then load rows derived from the samples."""
     events = VISIT_EVENTS if events is None else events
     connection.execute(SCHEMA_SQL.read_text())
+    with (ROOT / "DB" / "CAMEO.eventcodes.txt").open(encoding="utf-8", newline="") as source:
+        event_descriptions = {
+            row["CAMEOEVENTCODE"]: row["EVENTDESCRIPTION"]
+            for row in csv.DictReader(source, delimiter="\t")
+        }
 
     countries: dict[str, tuple[int, str]] = {}
     for leader in LEADERS:
@@ -71,8 +77,11 @@ def populate(connection: duckdb.DuckDBPyConnection, events: list[dict] | None = 
             event_types[event["cameo_code"]] = len(event_types) + 1
             quad_class = 1 if event["is_cooperative"] else 3
             connection.execute(
-                "INSERT INTO dim_event_type VALUES (?, ?, ?, ?, ?)",
-                [event_types[event["cameo_code"]], event["cameo_code"], event["cameo_code"][:2],
+                "INSERT INTO dim_event_type "
+                "(event_type_key, cameo_code, event_description, root_code, quad_class, is_cooperative) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                [event_types[event["cameo_code"]], event["cameo_code"],
+                 event_descriptions[event["cameo_code"]], event["cameo_code"][:2],
                  quad_class, event["is_cooperative"]],
             )
 

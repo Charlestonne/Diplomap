@@ -100,17 +100,19 @@ select v.leader_name,
  order by k.delta_coop_share desc nulls last;
 
 -- BQ4. Which bilateral events occurred around a visit, and which source URLs are attached?
--- This query returns the bilateral events surrounding a visit (parameter $visit_key), including their indicators and source URLs.
+-- This query returns the bilateral events surrounding a visit (parameter $visit_key), including CAMEO descriptions and source URLs.
 select e.visit_window as window_period,
        e.day_offset,
        e.event_date_key,
        e.cameo_code,
+       t.event_description,
        e.is_cooperative,
        e.goldstein_scale,
        e.avg_tone,
        e.num_mentions,
        e.source_url
   from v_visit_event e
+  join dim_event_type t using (event_type_key)
  where e.visit_key = $visit_key
  order by e.event_date_key,
           e.num_mentions desc;

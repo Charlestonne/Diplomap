@@ -28,7 +28,9 @@ SEED = """
 INSERT INTO dim_country (country_key, country_name, iso3_code, fips_code, cameo_code, region) VALUES
     (1, 'France', 'FRA', 'FR', 'FRA', NULL), (2, 'Japan', 'JPN', 'JA', 'JPN', NULL),
     (3, 'Germany', 'DEU', 'GM', 'DEU', NULL), (4, 'Italy', 'ITA', 'IT', 'ITA', NULL);
-INSERT INTO dim_event_type VALUES (1, '042', '04', 1, TRUE), (2, '190', '19', 4, FALSE);
+INSERT INTO dim_event_type VALUES
+    (1, '042', 'Make a visit', '04', 1, TRUE),
+    (2, '190', 'Use conventional military force, not specified below', '19', 4, FALSE);
 INSERT INTO dim_leader VALUES (1, 'Q1', 'Leader A', NULL, 1, DATE '2020-01-01', NULL),
                               (2, 'Q2', 'Leader B', NULL, 2, DATE '2020-01-01', NULL);
 INSERT INTO dim_date

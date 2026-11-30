@@ -21,9 +21,13 @@ WITH calendar AS (
 SELECT date_key, year(date_key), month(date_key), week(date_key), day(date_key)
 FROM calendar;
 
-INSERT INTO dim_event_type (event_type_key, cameo_code, root_code, quad_class, is_cooperative)
+INSERT INTO dim_event_type (
+    event_type_key, cameo_code, event_description, root_code, quad_class, is_cooperative
+)
 WITH source_codes AS (
-    SELECT CAMEOEVENTCODE AS cameo_code, left(CAMEOEVENTCODE, 2) AS root_code
+    SELECT CAMEOEVENTCODE AS cameo_code,
+           EVENTDESCRIPTION AS event_description,
+           left(CAMEOEVENTCODE, 2) AS root_code
     FROM read_csv(
         getvariable('cameo_eventcodes_file'),
         delim = '\t',
@@ -33,6 +37,7 @@ WITH source_codes AS (
     WHERE regexp_full_match(CAMEOEVENTCODE, '[0-9]{2,4}')
 ), typed_codes AS (
     SELECT cameo_code,
+           event_description,
            root_code,
            CASE
                WHEN CAST(root_code AS INTEGER) BETWEEN 1 AND 5 THEN 1
@@ -44,6 +49,7 @@ WITH source_codes AS (
 )
 SELECT row_number() OVER (ORDER BY CAST(cameo_code AS INTEGER), cameo_code)::INTEGER,
        cameo_code,
+       event_description,
        root_code,
        quad_class,
        quad_class IN (1, 2)
