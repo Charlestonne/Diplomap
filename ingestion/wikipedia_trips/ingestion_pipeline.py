@@ -1,4 +1,5 @@
 from datetime import date
+import logging
 from pathlib import Path
 
 from .storage import find_saved_page, save_raw_page, load_raw_page, DEFAULT_OUTPUT
@@ -12,6 +13,9 @@ from .qid_resolver import resolve_host_country_qids, resolve_leader_qid
 from .qid_cache import DEFAULT_QID_CACHE
 from .multilateral_matcher import annotate_multilateral_visits
 from .storage import save_multilateral_report
+
+
+LOGGER = logging.getLogger(__name__)
 
 
 # Extract diplomatic trips for a given leader and year from a Wikipedia page.
@@ -31,13 +35,18 @@ def extract_page_visits(page, leader, year):
         raise ValueError("Only English Wikipedia pages are supported")
     tables = get_year_tables(page["text"], year)
     if not tables:
-        raise ValueError(f"No trip table found for {year}")
+        LOGGER.warning("No Wikipedia trip table found for year %s on page %s", year, page.get("page_title"))
+        return []
 
     visits = []
     skipped_table_headers = 0
 
     for table_index, table in enumerate(tables, start=1):
-        rows = parse_table(table, skip_incompatible=True)
+        try:
+            rows = parse_table(table, skip_incompatible=True)
+        except (ValueError, TypeError) as error:
+            LOGGER.warning("Skipping unreadable Wikipedia table %s for %s: %s", table_index, year, error)
+            continue
         if not rows:
             skipped_table_headers += 1
             continue
@@ -59,9 +68,11 @@ def extract_page_visits(page, leader, year):
             })
 
     if not visits:
-        raise ValueError(
-            f"No compatible trip table found for {year}; "
-            f"checked {len(tables)} Wikipedia tables ({skipped_table_headers} skipped)"
+        LOGGER.warning(
+            "No compatible Wikipedia trip table found for %s; checked %s tables (%s skipped)",
+            year,
+            len(tables),
+            skipped_table_headers,
         )
     return visits
 
@@ -125,6 +136,15 @@ def normalize_saved_visit_dates(
     visits, anomalies, excluded_count = normalize_and_filter_visit_dates(
         raw_visits, analysis_start, analysis_end
     )
+    if not raw_visits:
+        anomalies.append({
+            "leader": leader,
+            "year": year,
+            "wiki_page_id": page["pageid"],
+            "wiki_revision_id": page["revid"],
+            "error_code": "no_compatible_trip_table",
+            "error_reason": f"No compatible trip table found for {year}",
+        })
     if resolve_qids:
         visits = resolve_host_country_qids(visits, qid_cache, refresh_qids)
         visits = resolve_leader_qid(visits, leader_config, qid_cache, refresh_qids)

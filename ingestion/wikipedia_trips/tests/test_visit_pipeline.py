@@ -4,7 +4,10 @@ from unittest.mock import patch
 import pytest
 
 from ingestion.wikipedia_trips.__main__ import main
-from ingestion.wikipedia_trips.ingestion_pipeline import extract_page_visits
+from ingestion.wikipedia_trips.ingestion_pipeline import (
+    extract_page_visits,
+    normalize_saved_visit_dates,
+)
 from ingestion.wikipedia_trips.storage import save_raw_page
 
 
@@ -56,6 +59,50 @@ def test_parser_skips_unrelated_tables_in_year_section():
     visits = extract_page_visits({'text': html, 'pageid': 10, 'revid': 20}, 'Leader', 2025)
     assert len(visits) == 1
     assert visits[0]['host_country_raw'] == 'Italy'
+
+
+def test_page_without_trip_table_returns_empty_visits():
+    html = '''
+    <h2>2025</h2>
+    <table class="wikitable"><tr><th>Topic</th><th>Value</th></tr><tr><td>Note</td><td>x</td></tr></table>
+    '''
+    visits = extract_page_visits({'text': html, 'pageid': 10, 'revid': 20}, 'Leader', 2025)
+    assert visits == []
+
+
+def test_page_without_trip_table_is_saved_as_anomaly(tmp_path):
+    capture = save_raw_page(
+        'leader',
+        {'title': 'Trips', 'language': 'en', 'years': [2025]},
+        {
+            'text': '<h2>2025</h2><table class="wikitable">'
+                    '<tr><th>Topic</th><th>Value</th></tr>'
+                    '<tr><td>Note</td><td>x</td></tr></table>',
+            'pageid': 10,
+            'revid': 20,
+        },
+        tmp_path / 'raw',
+    )
+    analysis_config = tmp_path / 'analysis.yaml'
+    analysis_config.write_text(
+        'start_date: "2025-01-01"\nend_date: "2025-06-30"\n',
+        encoding='utf-8',
+    )
+
+    summary = normalize_saved_visit_dates(
+        capture,
+        'Leader',
+        2025,
+        output=tmp_path / 'normalized',
+        analysis_config=analysis_config,
+    )
+
+    assert summary['extracted'] == 0
+    assert summary['normalized'] == 0
+    assert summary['anomalies'] == 1
+    anomalies = json.loads((summary['output'] / 'anomalies.json').read_text())
+    assert anomalies[0]['error_code'] == 'no_compatible_trip_table'
+    assert json.loads((summary['output'] / 'visits.json').read_text()) == []
 
 
 def test_cli_saved_html_through_qid_cache_and_output_files(tmp_path, monkeypatch, capsys):
