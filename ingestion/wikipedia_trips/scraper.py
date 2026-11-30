@@ -10,9 +10,37 @@ API_URL = "https://en.wikipedia.org/w/api.php" # Wikimedia API endpoint
 
 HEADERS = {
     "User-Agent": os.environ.get(
-        "WIKIMEDIA_USER_AGENT", "DiplomaticTripsResearch/1.0 (local research script)"
+        "WIKIMEDIA_USER_AGENT",
+        "Diplomap/1.0 (https://github.com/Charlestonne/Diplomap; research project)",
     )
 }
+
+REQUEST_INTERVAL = float(os.environ.get("WIKIMEDIA_REQUEST_INTERVAL", "1.0"))
+
+
+def _new_session():
+    """Create an HTTP session that retries temporary Wikimedia responses."""
+    retries = Retry(
+        total=4,
+        connect=4,
+        read=4,
+        status=4,
+        backoff_factor=2,
+        status_forcelist=[429, 500, 502, 503, 504],
+        respect_retry_after_header=True,
+        allowed_methods=frozenset({"GET"}),
+    )
+    session = requests.Session()
+    session.headers.update(HEADERS)
+    session.mount("https://", HTTPAdapter(max_retries=retries))
+    return session
+
+
+def _wait_before_request():
+    """Keep sequential API calls below the configured request rate."""
+    if REQUEST_INTERVAL < 0:
+        raise ValueError("WIKIMEDIA_REQUEST_INTERVAL cannot be negative")
+    time.sleep(REQUEST_INTERVAL)
 
 
 def fetch_wikipedia_page(page_title, language="en"):
@@ -24,15 +52,15 @@ def fetch_wikipedia_page(page_title, language="en"):
         "formatversion": 2
     }
 
-    response = requests.get(
-        f"https://{language}.wikipedia.org/w/api.php",
-        params=params,
-        headers=HEADERS,
-        timeout=30
-    )
-    response.raise_for_status()
-
-    data = response.json()
+    _wait_before_request()
+    with _new_session() as session:
+        response = session.get(
+            f"https://{language}.wikipedia.org/w/api.php",
+            params={**params, "maxlag": 5},
+            timeout=30,
+        )
+        response.raise_for_status()
+        data = response.json()
 
     if "error" in data:
         raise RuntimeError(data["error"])
