@@ -34,9 +34,13 @@ def extract_page_visits(page, leader, year):
         raise ValueError(f"No trip table found for {year}")
 
     visits = []
+    skipped_table_headers = 0
 
     for table_index, table in enumerate(tables, start=1):
-        rows = parse_table(table)
+        rows = parse_table(table, skip_incompatible=True)
+        if not rows:
+            skipped_table_headers += 1
+            continue
 
         for row_index, row in enumerate(rows, start=1):
             visits.append({
@@ -54,6 +58,11 @@ def extract_page_visits(page, leader, year):
                 "source_row_index": row_index,
             })
 
+    if not visits:
+        raise ValueError(
+            f"No compatible trip table found for {year}; "
+            f"checked {len(tables)} Wikipedia tables ({skipped_table_headers} skipped)"
+        )
     return visits
 
 # Save the raw source pages before any parsing.

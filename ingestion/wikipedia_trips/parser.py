@@ -1,7 +1,55 @@
 from io import StringIO
+import logging
+import re
 
 import pandas as pd
 from bs4 import BeautifulSoup
+
+
+LOGGER = logging.getLogger(__name__)
+
+
+REQUIRED_TRIP_COLUMNS = ("Country", "Areas visited", "Date(s)", "Details")
+DATE_COLUMN_ALIASES = {
+    "date": "Date(s)",
+    "dates": "Date(s)",
+    "date(s)": "Date(s)",
+    "date(s) visited": "Date(s)",
+    "dates of visit": "Date(s)",
+    "date of visit": "Date(s)",
+    "visit dates": "Date(s)",
+}
+
+
+def _column_text(column):
+    """Return a readable label for a pandas column, including multi-index labels."""
+    if isinstance(column, tuple):
+        values = [str(value) for value in column if str(value).strip() and not str(value).startswith("Unnamed")]
+        column = " ".join(values)
+    return " ".join(str(column).replace("\xa0", " ").split())
+
+
+def _canonical_column_name(column):
+    """Map small header variations found on English Wikipedia pages to the contract names."""
+    text = _column_text(column)
+    without_notes = re.sub(r"\[[^\]]*\]", "", text)
+    normalized = " ".join(without_notes.split()).casefold()
+    return DATE_COLUMN_ALIASES.get(normalized, text)
+
+
+def _normalize_trip_columns(dataframe):
+    """Normalize headers and remove technical empty columns created by HTML tables."""
+    renamed_columns = [_canonical_column_name(column) for column in dataframe.columns]
+    keep_columns = list(dict.fromkeys(
+        column
+        for column in renamed_columns
+        if not column.casefold().startswith("unnamed")
+    ))
+    dataframe = dataframe.copy()
+    dataframe.columns = renamed_columns
+    # Keep only the first occurrence if a malformed header repeats a column name.
+    dataframe = dataframe.loc[:, ~dataframe.columns.duplicated()]
+    return dataframe.loc[:, keep_columns]
 
 
 def get_year_tables(html, year):
@@ -53,13 +101,33 @@ def parse_trip_row(linked_cells):
     return trip_data
 
 
-def parse_table(table):
-    """Read the expected trip columns and preserve the first country link"""
+def parse_table(table, *, skip_incompatible=False):
+    """Read a trip table and preserve the first country link.
+
+    Wikipedia pages sometimes contain other wikitables in the same year
+    section.  Callers can request that those unrelated tables be skipped
+    instead of aborting the whole page.
+    """
     trip_dataframe = pd.read_html(StringIO(str(table)), extract_links="body")[0]
-    required_columns = ["Country", "Areas visited", "Date(s)", "Details"]
+    trip_dataframe = _normalize_trip_columns(trip_dataframe)
 
-    if not all(column_name in trip_dataframe.columns for column_name in required_columns):
-        raise ValueError(f"Trip table is missing expected columns: {list(trip_dataframe.columns)}")
+    missing_columns = [
+        column_name
+        for column_name in REQUIRED_TRIP_COLUMNS
+        if column_name not in trip_dataframe.columns
+    ]
+    if missing_columns:
+        if skip_incompatible:
+            LOGGER.warning(
+                "Skipping non-trip Wikipedia table: missing=%s headers=%s",
+                missing_columns,
+                list(trip_dataframe.columns),
+            )
+            return []
+        raise ValueError(
+            "Trip table is missing expected columns: "
+            f"{list(trip_dataframe.columns)}; missing {missing_columns}"
+        )
 
-    linked_trip_rows = trip_dataframe[required_columns].to_dict(orient="records")
+    linked_trip_rows = trip_dataframe[list(REQUIRED_TRIP_COLUMNS)].to_dict(orient="records")
     return [parse_trip_row(linked_cells) for linked_cells in linked_trip_rows]

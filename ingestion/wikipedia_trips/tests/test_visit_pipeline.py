@@ -30,6 +30,34 @@ def test_parser_handles_subsections_and_country_rowspans():
     assert visits[1]['source_row_index'] == 2
 
 
+def test_parser_accepts_dates_alias_and_ignores_technical_columns():
+    html = '''
+    <h2>2025</h2>
+    <table class="wikitable">
+      <tr><th>Unnamed: 0</th><th>Country</th><th>Areas visited</th><th>Dates</th><th>Details</th><th>Image</th></tr>
+      <tr><td></td><td>Italy</td><td>Rome</td><td>9 January</td><td>Meeting</td><td></td></tr>
+    </table>
+    '''
+    visits = extract_page_visits({'text': html, 'pageid': 10, 'revid': 20}, 'Leader', 2025)
+    assert len(visits) == 1
+    assert visits[0]['host_country_raw'] == 'Italy'
+    assert visits[0]['date_raw'] == '9 January'
+
+
+def test_parser_skips_unrelated_tables_in_year_section():
+    html = '''
+    <h2>2025</h2>
+    <table class="wikitable"><tr><th>Topic</th><th>Value</th></tr><tr><td>Note</td><td>x</td></tr></table>
+    <table class="wikitable">
+      <tr><th>Country</th><th>Areas visited</th><th>Date(s)</th><th>Details</th></tr>
+      <tr><td>Italy</td><td>Rome</td><td>9 January</td><td>Meeting</td></tr>
+    </table>
+    '''
+    visits = extract_page_visits({'text': html, 'pageid': 10, 'revid': 20}, 'Leader', 2025)
+    assert len(visits) == 1
+    assert visits[0]['host_country_raw'] == 'Italy'
+
+
 def test_cli_saved_html_through_qid_cache_and_output_files(tmp_path, monkeypatch, capsys):
     capture = save_raw_page(
         'macron',
