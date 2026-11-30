@@ -1,4 +1,5 @@
 # Diplomap
+
 Template by [Riccardo Tommasini](riccardotommasini.com/) from [INSA Lyon](https://www.insa-lyon.fr/).
 
 ![Insalogo](./images/logo-insa_0.png)
@@ -23,12 +24,12 @@ The project aims to:
 
 ### Prerequisites
 
-| Tool | Version | macOS | Windows |
-|---|---|---|---|
-| Git | any recent | `xcode-select --install` or [git-scm.com](https://git-scm.com) | [git-scm.com](https://git-scm.com) |
-| Docker Desktop | recent | [docker.com](https://www.docker.com/products/docker-desktop/) | [docker.com](https://www.docker.com/products/docker-desktop/), with the WSL 2 backend |
-| Node.js | 20.19+ or 22.12+ (Vite 8) | [nodejs.org](https://nodejs.org) or `brew install node` | [nodejs.org](https://nodejs.org) |
-| Python | 3.12+ | [python.org](https://www.python.org) or `brew install python` | [python.org](https://www.python.org) (tick "Add python.exe to PATH") |
+| Tool           | Version                   | macOS                                                           | Windows                                                                              |
+| -------------- | ------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Git            | any recent                | `xcode-select --install` or [git-scm.com](https://git-scm.com) | [git-scm.com](https://git-scm.com)                                                    |
+| Docker Desktop | recent                    | [docker.com](https://www.docker.com/products/docker-desktop/)    | [docker.com](https://www.docker.com/products/docker-desktop/), with the WSL 2 backend |
+| Node.js        | 20.19+ or 22.12+ (Vite 8) | [nodejs.org](https://nodejs.org) or `brew install node`        | [nodejs.org](https://nodejs.org)                                                      |
+| Python         | 3.12+                     | [python.org](https://www.python.org) or `brew install python`  | [python.org](https://www.python.org) (tick "Add python.exe to PATH")                  |
 
 On macOS the commands are `python3`; on Windows they are `python` (or `py`). The Windows commands below are for
 PowerShell. Shell scripts keep LF line endings on Windows thanks to `.gitattributes`.
@@ -36,7 +37,8 @@ PowerShell. Shell scripts keep LF line endings on Windows thanks to `.gitattribu
 ### 1. Local stack (Docker)
 
 Airflow, Postgres, Neo4j, the backend and Jupyter run in Docker. A plain copy of `.env.example` holds fake
-development values, enough to start the stack.
+development values, enough to start the stack. The file must be named exactly `.env` (no trailing space), or Docker
+Compose fails with `required variable POSTGRES_USER is missing a value`.
 
 macOS:
 
@@ -55,20 +57,68 @@ docker compose up -d --build --wait
 On macOS, set `JUPYTER_UID` in `.env` to the output of `id -u` so Jupyter can save notebooks in
 `business_questions/`. On Windows, keep the default `1000`.
 
-| Service | URL | Login |
-|---|---|---|
-| Airflow | http://localhost:8081 | `AIRFLOW_ADMIN_USERNAME` / `AIRFLOW_ADMIN_PASSWORD` of `.env` |
-| Neo4j Browser | http://localhost:7474 | `neo4j` / `NEO4J_PASSWORD` of `.env` |
-| Backend (FastAPI docs) | http://localhost:8000/docs | none |
-| Jupyter | http://localhost:8888 | `JUPYTER_TOKEN` of `.env` |
-| Frontend image | http://localhost:3000 | placeholder page for now: use the dev server below |
+| Service                | URL                        | Login                                                               |
+| ---------------------- | -------------------------- | ------------------------------------------------------------------- |
+| Airflow                | http://localhost:8081      | `AIRFLOW_ADMIN_USERNAME` / `AIRFLOW_ADMIN_PASSWORD` of `.env` |
+| Neo4j Browser          | http://localhost:7474      | `neo4j` / `NEO4J_PASSWORD` of `.env`                          |
+| Backend (FastAPI docs) | http://localhost:8000/docs | none                                                                |
+| Jupyter                | http://localhost:8888      | `JUPYTER_TOKEN` of `.env`                                       |
+| Frontend image         | http://localhost:3000      | placeholder page for now: use the dev server below                  |
 
 Stop the stack with `docker compose down` (add `-v` to also delete the volumes, data included).
 
-### 2. Frontend (Globe and Network views)
+On macOS (or any shell with `make`), the [`Makefile`](Makefile) wraps the usual commands: `make help` lists them
+(`make up`, `make dags`, `make errors`, `make enable`, `make pipeline`, ...).
 
-The frontend runs on its mock responses (`frontend/src/mocks/`) unless `VITE_API_URL` is set. Keep the mocks for
-now: on this branch the backend data routes still answer 501.
+### 2. Run the data pipeline (Airflow)
+
+The four DAGs are created **paused**. They are chained by Airflow assets, so only two of them are triggered by hand:
+
+```text
+1. diplomap_ingest_wikipedia  (manual)  ──► 2. diplomap_ingest_wikidata  (automatic, after Wikipedia)
+                                                       │
+3. diplomap_ingest_gdelt      (manual)  ───────────────┤
+                                                       ▼
+                                    4. diplomap_build_warehouse  (automatic, once GDELT AND Wikidata have run)
+```
+
+1. `diplomap_ingest_wikipedia` scrapes the leaders' trips from Wikipedia.
+2. `diplomap_ingest_wikidata` starts by itself when Wikipedia finishes: it resolves the leaders and countries.
+3. `diplomap_ingest_gdelt` downloads the daily GDELT exports between its `start_date` and `end_date` parameters and
+   loads them into DuckDB. It does not depend on the two others and can run in parallel.
+4. `diplomap_build_warehouse` starts by itself once both GDELT and Wikidata have produced new data: it builds the
+   star schema, the KPI views and the Neo4j graph, then publishes `/data/warehouse/diplomap.duckdb`.
+
+So all four DAGs must be **unpaused** (the paused ones are never started by the assets), then Wikipedia and GDELT
+triggered.
+
+**From the Airflow UI** (http://localhost:8081): turn on the toggle of the four `diplomap_*` DAGs, then click
+*Trigger* on `diplomap_ingest_wikipedia` and on `diplomap_ingest_gdelt` (the GDELT trigger form lets you set
+`start_date` and `end_date`).
+
+**From the terminal** (macOS):
+
+```bash
+make pipeline                                                    # full default range
+make enable trigger-wikipedia
+make trigger-gdelt GDELT_START_DATE=2024-12-17 GDELT_END_DATE=2025-01-15   # short range, see below
+```
+
+> **GDELT download time.** The default GDELT range (`2024-12-17` to `2025-03-14`, about 3 months) is long to
+> download and load (about 90 daily exports, a lot of disk in the `data` volume). For a quick test, limit
+> it to a few weeks, for example `GDELT_END_DATE=2025-01-15`. The warehouse is still built, only the visits
+> covered by the downloaded days get KPIs.
+
+Follow the runs in the UI (*Grid* view of each DAG) or with `make dags` / `make errors`. Once
+`diplomap_build_warehouse` has succeeded, point the backend at the real data: set `DIPLOMAP_API_MODE=warehouse` in
+`.env`, then `docker compose up -d backend`.
+
+### 3. Frontend (Globe and Network views) NOT TO BE REVIEWED FOR PART 2
+
+The frontend runs on its mock responses (`frontend/src/mocks/`) unless `VITE_API_URL` is set. The backend serves
+its routes at the root (`/leaders`, `/visits`, `/visits/{visit_key}/kpis`, `/network`, ...): with
+`DIPLOMAP_API_MODE=sample` (default) it answers the contract samples, with `warehouse` the data built by the
+pipeline.
 
 ```bash
 cd frontend
@@ -78,12 +128,12 @@ npm test           # Vitest
 npm run build      # type check and production build
 ```
 
-To read the real API once it serves data:
+To read the backend instead of the mocks:
 
 - macOS: `VITE_API_URL=http://localhost:8000 npm run dev`
 - Windows (PowerShell): `$env:VITE_API_URL="http://localhost:8000"; npm run dev`
 
-### 3. Python tests (warehouse and backend)
+### 4. Python tests
 
 Create a virtual environment at the root of the repository.
 
@@ -92,9 +142,8 @@ macOS:
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install duckdb psutil pyyaml pytest httpx requests -r backend/requirements.txt
-python -m pytest warehouse/tests
-python -m pytest backend/tests
+pip install -r requirements.txt -r backend/requirements.txt httpx
+python -m pytest            # or: make test
 ```
 
 Windows (PowerShell):
@@ -102,18 +151,18 @@ Windows (PowerShell):
 ```powershell
 py -m venv .venv
 .venv\Scripts\Activate.ps1
-pip install duckdb psutil pyyaml pytest httpx requests -r backend/requirements.txt
-python -m pytest warehouse/tests
-python -m pytest backend/tests
+pip install -r requirements.txt -r backend/requirements.txt httpx
+python -m pytest
 ```
 
 If PowerShell refuses to run `Activate.ps1`, allow local scripts once with
 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. The Neo4j tests are skipped unless `NEO4J_PASSWORD` is set
 and Neo4j is running.
 
-## Database Creation
+## Database Creation (exploration script)
 
-[`DB/createDB.py`](DB/createDB.py) downloads the latest GDELT export, stores
+The project database is built by the Airflow pipeline (section 2 above). [`DB/createDB.py`](DB/createDB.py) is the
+early exploration script; it downloads the latest GDELT export, stores
 new events in a local DuckDB database, and loads the CAMEO event-code and
 country reference tables. It also performs a few checks and summary queries on
 the imported data.
