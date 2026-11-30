@@ -37,7 +37,7 @@ INSERT INTO stg_gdelt_event VALUES
     (DATE '2025-03-31', 'JPN', 'FRA', '043'),   -- matches visit 2 (reversed pair, last day)
     (DATE '2025-04-03', 'DEU', 'JPN', '040'),   -- not a visit code
     (DATE '2025-04-05', 'DEU', 'JPN', '042');   -- the day after visit 3
-CREATE TABLE stg_visit (leader_id VARCHAR, host_country_iso3 VARCHAR, start_date DATE, end_date DATE,
+CREATE TABLE stg_visit (leader_qid VARCHAR, host_country_iso3 VARCHAR, start_date DATE, end_date DATE,
                         is_multilateral BOOLEAN, is_transit BOOLEAN,
                         wiki_page_id BIGINT, wiki_revision_id BIGINT);
 INSERT INTO stg_visit VALUES

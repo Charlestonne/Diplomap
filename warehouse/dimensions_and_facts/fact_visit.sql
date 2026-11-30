@@ -2,7 +2,7 @@
 -- Built by build_facts.build_fact_visit(), which then runs the P4 rules of checks.sql and loads fact_visit.
 --
 -- Input expected from P3 (staging of the Wikipedia trips), one row per trip and host country:
---   stg_visit(leader_id VARCHAR      -- Wikidata QID
+--   stg_visit(leader_qid VARCHAR     -- Wikidata QID
 --             host_country_iso3 VARCHAR, start_date DATE, end_date DATE,
 --             is_multilateral BOOLEAN,
 --             is_transit BOOLEAN,
@@ -10,7 +10,7 @@
 -- A missing key gives a NULL here on purpose: the gate quarantines the row with its reason instead of dropping it.
 
 CREATE OR REPLACE TABLE stg_fact_visit AS
-SELECT v.leader_id,
+SELECT v.leader_qid AS leader_id,
        v.host_country_iso3,
        l.leader_key,                                    -- version valid on the first day of the visit
        l.represented_country_key                        AS visitor_country_key,
@@ -40,7 +40,7 @@ SELECT v.leader_id,
        v.end_date + 15                                  AS post_window_end
 FROM stg_visit v
 LEFT JOIN dim_leader l
-       ON l.leader_id = v.leader_id
+       ON l.leader_id = v.leader_qid
       AND v.start_date BETWEEN l.valid_from AND coalesce(l.valid_to, DATE '9999-12-31')
 LEFT JOIN dim_country h    ON h.iso3_code = v.host_country_iso3
 ;
