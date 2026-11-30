@@ -10,7 +10,6 @@ from warehouse.duckdb_client import DEFAULT_DATABASE, execute_sql_file, open_dat
 WAREHOUSE_DIRECTORY = Path(__file__).resolve().parent
 SCHEMA_FILE = WAREHOUSE_DIRECTORY / "dimensions_and_facts/schema.sql"
 DIMENSIONS_FILE = WAREHOUSE_DIRECTORY / "dimensions_and_facts/dimensions.sql"
-FACTS_FILE = WAREHOUSE_DIRECTORY / "dimensions_and_facts/facts.sql"
 CAMEO_EVENTCODES_FILE = WAREHOUSE_DIRECTORY.parent / "DB/CAMEO.eventcodes.txt"
 DEFAULT_ANALYSIS_CONFIG = WAREHOUSE_DIRECTORY.parent / "ingestion/config/analysis.yaml"
 
@@ -28,7 +27,12 @@ def load_production(database_path=DEFAULT_DATABASE, analysis_config=DEFAULT_ANAL
             )
             execute_sql_file(connection, SCHEMA_FILE)
             execute_sql_file(connection, DIMENSIONS_FILE)
-            execute_sql_file(connection, FACTS_FILE)
+            # Build the visit candidate table and run the P4 quality gate.
+            # This quarantines invalid visits instead of silently dropping
+            # them through the joins that existed in the legacy facts.sql.
+            from warehouse.dimensions_and_facts.build_facts import build_fact_visit
+
+            build_fact_visit(connection, manage_quality_transactions=False)
             validate_windows(connection, analysis["window_days"])
             summary = production_summary(connection)
             connection.execute("COMMIT")

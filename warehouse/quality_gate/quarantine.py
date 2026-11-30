@@ -25,8 +25,19 @@ def table_exists(connection: duckdb.DuckDBPyConnection, table: str) -> bool:
     ).fetchone()[0] > 0
 
 
-def run(connection: duckdb.DuckDBPyConnection, tables: list[str] | None = None) -> list[dict]:
-    """Run every declared rule (optionally only those of `tables`) and return one result per rule."""
+def run(
+    connection: duckdb.DuckDBPyConnection,
+    tables: list[str] | None = None,
+    *,
+    manage_transactions: bool = True,
+) -> list[dict]:
+    """Run declared rules and quarantine invalid rows.
+
+    By default each rule is isolated in its own transaction.  Production
+    builds already run inside one transaction, so callers can set
+    ``manage_transactions=False`` to make the gate participate in that
+    surrounding transaction instead of trying to start nested transactions.
+    """
     connection.execute(CHECKS_SQL.read_text())
     run_id = connection.execute("SELECT coalesce(max(run_id), 0) + 1 FROM quality_log").fetchone()[0]
     rules = connection.execute(
@@ -39,7 +50,8 @@ def run(connection: duckdb.DuckDBPyConnection, tables: list[str] | None = None) 
             continue
         result = {"rule_id": rule_id, "table_name": table, "status": "table_missing",
                   "checked_rows": None, "failed_rows": None}
-        connection.begin()
+        if manage_transactions:
+            connection.begin()
         try:
             if table_exists(connection, table):
                 checked = connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
@@ -65,9 +77,11 @@ def run(connection: duckdb.DuckDBPyConnection, tables: list[str] | None = None) 
                 "INSERT INTO quality_log VALUES (?, ?, ?, ?, ?, ?, current_timestamp)",
                 [run_id, rule_id, table, result["status"], result["checked_rows"], result["failed_rows"]],
             )
-            connection.commit()
+            if manage_transactions:
+                connection.commit()
         except Exception:
-            connection.rollback()
+            if manage_transactions:
+                connection.rollback()
             raise
         results.append(result)
 

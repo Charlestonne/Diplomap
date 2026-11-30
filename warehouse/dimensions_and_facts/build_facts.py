@@ -21,15 +21,30 @@ import quarantine as gate  # noqa: E402
 FACT_VISIT_SQL = HERE / "fact_visit.sql"
 
 
-def build_fact_visit(connection: duckdb.DuckDBPyConnection) -> int:
+def build_fact_visit(
+    connection: duckdb.DuckDBPyConnection,
+    *,
+    manage_quality_transactions: bool = True,
+) -> int:
     """Rebuild fact_visit from stg_visit and return its row count."""
     connection.execute(FACT_VISIT_SQL.read_text())
-    return load_fact_visit(connection)
+    return load_fact_visit(
+        connection,
+        manage_quality_transactions=manage_quality_transactions,
+    )
 
 
-def load_fact_visit(connection: duckdb.DuckDBPyConnection) -> int:
+def load_fact_visit(
+    connection: duckdb.DuckDBPyConnection,
+    *,
+    manage_quality_transactions: bool = True,
+) -> int:
     """Run the visit_* quality rules on stg_fact_visit, then replace fact_visit with the valid rows."""
-    gate.run(connection, ["stg_fact_visit"])
+    gate.run(
+        connection,
+        ["stg_fact_visit"],
+        manage_transactions=manage_quality_transactions,
+    )
     connection.execute("DELETE FROM fact_visit")
     # visit_key: deterministic order, so the same input always gives the same keys.
     connection.execute(
