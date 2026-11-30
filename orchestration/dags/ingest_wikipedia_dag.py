@@ -1,5 +1,7 @@
 """Airflow graph for the Wikipedia diplomatic-trips pipeline"""
 
+from datetime import timedelta
+
 from airflow.providers.standard.operators.empty import EmptyOperator
 from airflow.sdk import DAG, task
 from pendulum import datetime
@@ -12,6 +14,7 @@ with DAG(
     start_date=datetime(2024, 12, 17, tz="UTC"),
     schedule=None,
     catchup=False,
+    default_args={"retries": 2, "retry_delay": timedelta(minutes=5)},
     tags=["diplomap", "ingestion", "wikipedia"],
 ) as dag:
     start = EmptyOperator(task_id="start")
