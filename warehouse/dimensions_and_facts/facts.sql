@@ -1,5 +1,7 @@
--- Load fact_visit from resolved staging rows.
--- (NB : currently GDELT events remain empty until the GDELT staging pipeline is available)
+-- Legacy direct SQL load for reference only.
+-- The production loader must call build_facts.build_fact_visit(), which first
+-- materializes stg_fact_visit and runs the visit quality gate. Executing this
+-- file directly would join away unresolved visits without quarantining them.
 
 INSERT INTO fact_visit (
     visit_key,
