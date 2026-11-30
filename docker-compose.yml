@@ -29,6 +29,7 @@ x-airflow-common: &airflow-common
     - ./ingestion:/opt/diplomap/ingestion:ro
     - ./DB:/opt/diplomap/DB:ro
     - ./warehouse:/opt/diplomap/warehouse:ro
+    - ./dbt:/opt/diplomap/dbt:ro
     - airflow-logs:/opt/airflow/logs
     - data:/data
 

@@ -1,0 +1,11 @@
+version: 2
+
+sources:
+  - name: warehouse_staging
+    description: "Validated staging tables written by the ingestion and quality-gate tasks."
+    schema: main
+    tables:
+      - name: stg_country_reference
+      - name: stg_leader
+      - name: stg_visit
+      - name: stg_gdelt_event

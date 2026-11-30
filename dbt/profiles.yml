@@ -1,0 +1,7 @@
+diplomap:
+  target: warehouse
+  outputs:
+    warehouse:
+      type: duckdb
+      path: "{{ env_var('DBT_DUCKDB_PATH', '/data/warehouse/warehouse_build.duckdb') }}"
+      schema: main

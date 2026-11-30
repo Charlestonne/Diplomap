@@ -1,0 +1,109 @@
+version: 2
+
+models:
+  - name: dim_country
+    description: "Conformed country dimension built from the validated ISO/FIPS/CAMEO reference."
+    columns:
+      - name: country_key
+        tests: [not_null, unique]
+      - name: iso3_code
+        tests: [not_null, unique]
+      - name: country_name
+        tests: [not_null]
+
+  - name: dim_date
+    description: "Calendar covering the analysis period and its PRE/POST windows."
+    columns:
+      - name: date_key
+        tests: [not_null, unique]
+
+  - name: dim_event_type
+    description: "CAMEO event taxonomy with root code, QuadClass and cooperation flag."
+    columns:
+      - name: event_type_key
+        tests: [not_null, unique]
+      - name: cameo_code
+        tests: [not_null, unique]
+
+  - name: dim_leader
+    description: "SCD2 leader dimension: one version per selected office period."
+    columns:
+      - name: leader_key
+        tests: [not_null, unique]
+      - name: leader_id
+        tests: [not_null]
+      - name: represented_country_key
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_country')
+                field: country_key
+
+  - name: fact_visit
+    description: "One row per leader, host country and visit."
+    columns:
+      - name: visit_key
+        tests: [not_null, unique]
+      - name: leader_key
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_leader')
+                field: leader_key
+      - name: visitor_country_key
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_country')
+                field: country_key
+      - name: host_country_key
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_country')
+                field: country_key
+      - name: start_date_key
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: end_date_key
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+
+  - name: fact_gdelt_event
+    description: "One row per resolved GDELT event."
+    columns:
+      - name: gdelt_event_id
+        tests: [not_null, unique]
+      - name: event_date_key
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: event_type_key
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_event_type')
+                field: event_type_key
+
+  - name: v_visit
+    description: "Serving view exposing readable visit attributes."
+  - name: v_visit_event
+    description: "Serving view assigning GDELT events to PRE/POST visit windows."
+  - name: v_kpi_visit
+    description: "Serving view with PRE/POST KPI measures per visit."

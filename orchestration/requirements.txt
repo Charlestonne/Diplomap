@@ -2,6 +2,7 @@
 # They are installed in the Airflow image with Airflow's official constraints.
 beautifulsoup4
 duckdb
+dbt-duckdb>=1.9,<2
 lxml
 neo4j==6.3.0
 pandas

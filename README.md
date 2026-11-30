@@ -86,8 +86,9 @@ The four DAGs are created **paused**. They are chained by Airflow assets, so onl
 2. `diplomap_ingest_wikidata` starts by itself when Wikipedia finishes: it resolves the leaders and countries.
 3. `diplomap_ingest_gdelt` downloads the daily GDELT exports between its `start_date` and `end_date` parameters and
    loads them into DuckDB. It does not depend on the two others and can run in parallel.
-4. `diplomap_build_warehouse` starts by itself once both GDELT and Wikidata have produced new data: it builds the
-   star schema, the KPI views and the Neo4j graph, then publishes `/data/warehouse/diplomap.duckdb`.
+4. `diplomap_build_warehouse` starts by itself once both GDELT and Wikidata have produced new data: it runs the
+   DuckDB staging quality gate, builds the star schema and KPI views with dbt, synchronizes the Neo4j graph, then
+   publishes `/data/warehouse/diplomap.duckdb`.
 
 So all four DAGs must be **unpaused** (the paused ones are never started by the assets), then Wikipedia and GDELT
 triggered.
@@ -201,6 +202,14 @@ The KPIs are served by two DuckDB views (contracts in [`table_contracts/`](table
 and after, with their deltas and the low-volume and overlap flags. The `kpi_visit_day` pseudocode of
 `examples.sql` is the first draft of this design.
 
+## dbt transformations
+
+The production SQL transformations are organized in [`dbt/`](dbt/). Airflow/Python remains responsible for source
+ingestion, normalization, staging and quarantine; the `dbt build` task creates the six production tables, the three
+serving views and their schema tests in the DuckDB build file. The project uses `dbt-duckdb`, so no separate analytical
+database service is required for the current workload. Run `make dbt-parse` to validate the project, or `make dbt-build`
+after the staging tables have been loaded.
+
 ## Repository Structure
 
 ```text
@@ -212,7 +221,8 @@ ingestion/          GDELT, Wikidata and Wikipedia ingestion
 orchestration/      Airflow image and DAGs
 sample_datasets/    Sample rows and API example responses
 table_contracts/    Table and view contracts (YAML) and modelling decisions
-warehouse/          Staging, quality gate, star schema, views, Neo4j projection, tests
+warehouse/          Staging, quality gate, legacy SQL helpers, Neo4j projection, tests
+dbt/                Production dimensions, facts, serving views and dbt tests
 examples.sql        Business-question queries and KPI-table pseudocode
 docker-compose.yml  Local stack
 images/             Project images

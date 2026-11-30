@@ -7,6 +7,9 @@ import yaml
 from warehouse.duckdb_client import DEFAULT_DATABASE, execute_sql_file, open_database
 
 
+# Compatibility loader for local/legacy tests. The Airflow warehouse DAG now
+# uses dbt/models for the production transformations and tests.
+
 WAREHOUSE_DIRECTORY = Path(__file__).resolve().parent
 SCHEMA_FILE = WAREHOUSE_DIRECTORY / "dimensions_and_facts/schema.sql"
 DIMENSIONS_FILE = WAREHOUSE_DIRECTORY / "dimensions_and_facts/dimensions.sql"

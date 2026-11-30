@@ -6,7 +6,7 @@ PYTHON ?= .venv/bin/python
 GDELT_START_DATE ?= 2024-12-17
 GDELT_END_DATE ?= 2025-03-14
 
-.PHONY: help up down status health dags errors compile test enable trigger-wikipedia trigger-gdelt pipeline
+.PHONY: help up down status health dags errors compile test dbt-parse dbt-build enable trigger-wikipedia trigger-gdelt pipeline
 
 help:
 	@printf '%s\n' \
@@ -17,6 +17,8 @@ help:
 		'make errors              Show DAG import errors' \
 		'make compile             Check Python syntax' \
 		'make test                Run the Python test suite' \
+		'make dbt-parse           Validate the dbt project' \
+		'make dbt-build           Build DuckDB production models with dbt' \
 		'make enable              Unpause all project DAGs' \
 		'make trigger-wikipedia   Trigger the Wikipedia DAG' \
 		'make trigger-gdelt       Trigger the GDELT DAG (GDELT_START_DATE, GDELT_END_DATE)' \
@@ -46,6 +48,19 @@ compile:
 
 test:
 	$(PYTHON) -m pytest
+
+DBT ?= .venv/bin/dbt
+DBT_DATABASE ?= data/warehouse/warehouse_build.duckdb
+
+dbt-parse:
+	$(DBT) parse --project-dir dbt --profiles-dir dbt --target warehouse \
+		--target-path /tmp/diplomap-dbt-parse-target --log-path /tmp/diplomap-dbt-logs
+
+dbt-build:
+	DBT_DUCKDB_PATH=$(DBT_DATABASE) $(DBT) build --project-dir dbt --profiles-dir dbt --target warehouse \
+		--target-path /tmp/diplomap-dbt-target \
+		--log-path /tmp/diplomap-dbt-logs \
+		--vars '{"analysis_start_date":"2025-01-01","analysis_end_date":"2025-06-30","analysis_window_days":15,"cameo_eventcodes_file":"DB/CAMEO.eventcodes.txt"}'
 
 enable:
 	$(AIRFLOW_EXEC) dags unpause diplomap_ingest_wikipedia

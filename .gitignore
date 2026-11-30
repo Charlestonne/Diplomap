@@ -13,3 +13,7 @@ __pycache__/
 node_modules/
 frontend/dist/
 .DS_Store
+dbt/target/
+dbt/dbt_packages/
+dbt/logs/
+dbt/.user.yml

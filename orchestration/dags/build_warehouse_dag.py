@@ -119,10 +119,42 @@ with DAG(
         # stg_gdelt_event is cleaned
 
     @task(pool="duckdb_writer")
-    def load_production_warehouse() -> dict:
-        from warehouse.production_loader import load_production
+    def run_dbt_production_build() -> dict:
+        """Build dimensions, facts, serving views and dbt tests in DuckDB."""
+        import json
+        import os
+        import subprocess
+        from pathlib import Path
 
-        return load_production(database_path=BUILD)
+        import yaml
+
+        from warehouse.production_loader import production_summary
+        from warehouse.duckdb_client import open_database
+
+        analysis_path = Path("/opt/diplomap/ingestion/config/analysis.yaml")
+        analysis = yaml.safe_load(analysis_path.read_text(encoding="utf-8"))
+        variables = {
+            "analysis_start_date": str(analysis["start_date"]),
+            "analysis_end_date": str(analysis["end_date"]),
+            "analysis_window_days": int(analysis["window_days"]),
+            "cameo_eventcodes_file": "/opt/diplomap/DB/CAMEO.eventcodes.txt",
+        }
+        environment = {
+            **os.environ,
+            "DBT_DUCKDB_PATH": BUILD,
+        }
+        command = [
+            "dbt", "build",
+            "--project-dir", "/opt/diplomap/dbt",
+            "--profiles-dir", "/opt/diplomap/dbt",
+            "--target", "warehouse",
+            "--target-path", "/tmp/diplomap-dbt-target",
+            "--log-path", "/tmp/diplomap-dbt-logs",
+            "--vars", json.dumps(variables),
+        ]
+        subprocess.run(command, check=True, env=environment)
+        with open_database(BUILD) as connection:
+            return production_summary(connection)
 
     @task(pool="duckdb_writer")
     def validate_production_warehouse() -> dict:
@@ -170,98 +202,6 @@ with DAG(
 
         return summary
 
-    @task(pool="duckdb_writer")
-    def load_gdelt_fact() -> None:
-        from pathlib import Path
-
-        import duckdb
-
-        from warehouse.quality_gate import quarantine
-
-        database = Path(BUILD)
-        candidate_sql = Path("/opt/diplomap/warehouse/dimensions_and_facts/fact_gdelt.sql")
-        required_tables = {
-            "dim_country",
-            "dim_date",
-            "dim_event_type",
-            "fact_gdelt_event",
-        }
-        with duckdb.connect(str(database)) as connection:
-            existing = {
-                row[0]
-                for row in connection.execute(
-                    "SELECT table_name FROM information_schema.tables "
-                    "WHERE table_schema = 'main'"
-                ).fetchall()
-            }
-            missing = sorted(required_tables - existing)
-            if missing:
-                raise RuntimeError(
-                    "The GDELT fact load requires prepared dimensions and schema; "
-                    f"missing tables: {missing}"
-                )
-            connection.execute(candidate_sql.read_text(encoding="utf-8")) # stg_fact_gdelt is created from stg_gdelt_event
-            results = quarantine.run(connection, ["stg_fact_gdelt"]) # stg_fact_gdelt is cleaned
-            missing_candidate = [
-                result["rule_id"]
-                for result in results
-                if result["status"] == "table_missing"
-            ]
-            if missing_candidate:
-                raise RuntimeError("The fact candidate table was not created")
-            connection.begin()
-            try:
-                connection.execute("DELETE FROM fact_gdelt_event")
-                connection.execute(
-                    """
-                    INSERT INTO fact_gdelt_event
-                    SELECT gdelt_event_id, resolved_date_key, actor1_country_key,
-                           actor2_country_key, event_type_key, source_url,
-                           goldstein_scale, avg_tone, num_mentions
-                    FROM stg_fact_gdelt
-                    """
-                )
-                expected_rows = connection.execute(
-                    "SELECT count(*) FROM stg_fact_gdelt"
-                ).fetchone()[0]
-                actual_rows = connection.execute(
-                    "SELECT count(*) FROM fact_gdelt_event"
-                ).fetchone()[0]
-                duplicate_ids = connection.execute(
-                    """
-                    SELECT count(*)
-                    FROM (
-                        SELECT gdelt_event_id
-                        FROM fact_gdelt_event
-                        GROUP BY gdelt_event_id
-                        HAVING count(*) > 1
-                    )
-                    """
-                ).fetchone()[0]
-                if actual_rows != expected_rows or duplicate_ids:
-                    raise RuntimeError(
-                        f"Fact row-count check failed: expected {expected_rows}, "
-                        f"loaded {actual_rows}, duplicate ids {duplicate_ids}"
-                    )
-                connection.commit()
-            except Exception:
-                connection.rollback()
-                raise
-
-    @task(pool="duckdb_writer")
-    def build_serving_views() -> None:
-        from warehouse.duckdb_client import open_database
-        from warehouse.views.build_views import build_views
-
-        with open_database(BUILD) as connection:
-            connection.begin()
-            try:
-                build_views(connection)
-                connection.commit()
-            except Exception:
-                connection.rollback()
-                raise
-
     @task
     def sync_graph() -> dict:
         """Project the build file into Neo4j (read-only), so the graph matches the warehouse about to be published."""
@@ -291,9 +231,7 @@ with DAG(
     country_reference = load_country_reference_task()
     gdelt_staging = build_gdelt_staging()
     gdelt_quality_gate = run_gdelt_quality_gate()
-    production = load_production_warehouse()
-    gdelt_fact = load_gdelt_fact()
-    serving_views = build_serving_views()
+    production = run_dbt_production_build()
     production_validation = validate_production_warehouse()
     graph = sync_graph()
     published = publish()
@@ -303,4 +241,4 @@ with DAG(
     staging_collection >> gdelt_staging
     gdelt_staging >> gdelt_quality_gate
     [country_reference, gdelt_quality_gate] >> production
-    production >> gdelt_fact >> serving_views >> production_validation >> graph >> published >> finish
+    production >> production_validation >> graph >> published >> finish
