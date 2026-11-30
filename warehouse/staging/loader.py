@@ -75,7 +75,7 @@ def load_staging_collection(
     collection_path,
     database_path=DEFAULT_DATABASE,
 ):
-    """Replace a collection's staging rows atomically and return load counts"""
+    """Replace the active Wikidata staging snapshot atomically and return load counts"""
     collection_path = validate_collection(collection_path)
     collection_id = collection_path.name
 
@@ -87,7 +87,7 @@ def load_staging_collection(
         connection.execute("BEGIN TRANSACTION")
         try:
             create_staging_tables(connection)
-            replace_collection_rows(connection, collection_id, countries, leaders, visits)
+            replace_wikidata_snapshot(connection, countries, leaders, visits)
             summary = build_summary(collection_id, countries, leaders, visits)
             connection.execute("COMMIT")
         except Exception:
@@ -284,11 +284,16 @@ def create_staging_tables(connection):
     execute_sql_file(connection, WAREHOUSE_DIRECTORY / "quality_gate/schema.sql")
 
 
-def replace_collection_rows(connection, collection_id, countries, leaders, visits):
-    """Delete and insert all rows for one collection in the current transaction"""
+def replace_wikidata_snapshot(connection, countries, leaders, visits):
+    """Replace active Wikidata rows without removing unrelated quality-gate data"""
     for table in ("stg_country", "stg_leader", "stg_visit"):
-        connection.execute(f"DELETE FROM {table} WHERE collection_id = ?", [collection_id])
-    connection.execute("DELETE FROM stg_quarantine WHERE collection_id = ?", [collection_id])
+        connection.execute(f"DELETE FROM {table}")
+    connection.execute(
+        """
+        DELETE FROM stg_quarantine
+        WHERE target_table IN ('stg_country', 'stg_leader', 'stg_visit')
+        """
+    )
 
     insert_rows(connection, "stg_country", countries.accepted, [
         "collection_id", "country_qid", "country_name", "iso3_code", "fips_code", "source_file", "source_record",
