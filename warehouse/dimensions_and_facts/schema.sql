@@ -47,11 +47,12 @@ CREATE TABLE dim_date (
 
 /* Static CAMEO taxonomy (version 1.1b3). Codes are strings: leading zeros matter. */
 CREATE TABLE dim_event_type (
-    event_type_key  INTEGER NOT NULL PRIMARY KEY,
-    cameo_code      VARCHAR NOT NULL UNIQUE,
-    root_code       VARCHAR NOT NULL CHECK (regexp_matches(root_code, '^(0[1-9]|1[0-9]|20)$')),
-    quad_class      INTEGER NOT NULL CHECK (quad_class BETWEEN 1 AND 4),
-    is_cooperative  BOOLEAN NOT NULL,
+    event_type_key    INTEGER NOT NULL PRIMARY KEY,
+    cameo_code        VARCHAR NOT NULL UNIQUE,
+    event_description VARCHAR NOT NULL,
+    root_code         VARCHAR NOT NULL CHECK (regexp_matches(root_code, '^(0[1-9]|1[0-9]|20)$')),
+    quad_class        INTEGER NOT NULL CHECK (quad_class BETWEEN 1 AND 4),
+    is_cooperative    BOOLEAN NOT NULL,
     CHECK (starts_with(cameo_code, root_code)),
     CHECK (is_cooperative = (quad_class IN (1, 2)))
 );

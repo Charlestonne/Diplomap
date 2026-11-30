@@ -18,6 +18,10 @@ columns:
     type: VARCHAR
     nullable: false
     description: Detailed CAMEO event code. Stored as a string because of leading zeros (for example 042).
+  - name: event_description
+    type: VARCHAR
+    nullable: false
+    description: Human-readable event description from the GDELT CAMEO event codebook.
   - name: root_code
     type: VARCHAR
     nullable: false

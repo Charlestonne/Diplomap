@@ -32,7 +32,9 @@ from warehouse.views.build_views import build_views  # noqa: E402
 SEED = """
 INSERT INTO dim_country (country_key, country_name, iso3_code, fips_code, cameo_code, region) VALUES
     (1, 'France', 'FRA', 'FR', 'FRA', NULL), (2, 'Japan', 'JPN', 'JA', 'JPN', NULL);
-INSERT INTO dim_event_type VALUES (1, '042', '04', 1, TRUE), (2, '190', '19', 4, FALSE);
+INSERT INTO dim_event_type VALUES
+    (1, '042', 'Make a visit', '04', 1, TRUE),
+    (2, '190', 'Use conventional military force, not specified below', '19', 4, FALSE);
 INSERT INTO dim_leader VALUES (1, 'Q1', 'Leader A', 'President', 1, DATE '2020-01-01', NULL);
 INSERT INTO dim_date
 SELECT CAST(d AS DATE), year(d), month(d), week(d), day(d)

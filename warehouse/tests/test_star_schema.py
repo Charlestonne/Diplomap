@@ -58,8 +58,8 @@ def seed(con):
     con.execute(
         """
         INSERT INTO dim_event_type VALUES
-            (1, '042', '04', 1, TRUE),
-            (2, '190', '19', 4, FALSE)
+            (1, '042', 'Make a visit', '04', 1, TRUE),
+            (2, '190', 'Use conventional military force, not specified below', '19', 4, FALSE)
         """
     )
     con.execute(
@@ -173,10 +173,11 @@ def test_valid_rows_load(con):
 BAD_ROWS = {
     "country_iso3_wrong_length": "INSERT INTO dim_country (country_key, country_name, region, iso3_code, fips_code, cameo_code) VALUES (9, 'X', NULL, 'FR', NULL, NULL)",
     "country_duplicate_iso3": "INSERT INTO dim_country (country_key, country_name, region, iso3_code, fips_code, cameo_code) VALUES (9, 'X', NULL, 'FRA', NULL, NULL)",
-    "event_type_bad_quad_class": "INSERT INTO dim_event_type VALUES (9, '050', '05', 5, FALSE)",
-    "event_type_cooperative_flag_inconsistent": "INSERT INTO dim_event_type VALUES (9, '010', '01', 1, FALSE)",
-    "event_type_root_out_of_range": "INSERT INTO dim_event_type VALUES (9, '2501', '25', 1, TRUE)",
-    "event_type_code_does_not_start_with_root": "INSERT INTO dim_event_type VALUES (9, '050', '04', 1, TRUE)",
+    "event_type_bad_quad_class": "INSERT INTO dim_event_type VALUES (9, '050', 'Test event', '05', 5, FALSE)",
+    "event_type_cooperative_flag_inconsistent": "INSERT INTO dim_event_type VALUES (9, '010', 'Test event', '01', 1, FALSE)",
+    "event_type_root_out_of_range": "INSERT INTO dim_event_type VALUES (9, '2501', 'Test event', '25', 1, TRUE)",
+    "event_type_code_does_not_start_with_root": "INSERT INTO dim_event_type VALUES (9, '050', 'Test event', '04', 1, TRUE)",
+    "event_type_description_missing": "INSERT INTO dim_event_type VALUES (9, '050', NULL, '05', 1, TRUE)",
     "leader_valid_to_before_valid_from": (
         "INSERT INTO dim_leader VALUES (9, 'Q9', 'B', NULL, 1, DATE '2025-01-02', DATE '2025-01-01')"
     ),

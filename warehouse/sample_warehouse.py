@@ -33,7 +33,11 @@ INSERT INTO dim_leader VALUES
     (2, 'Q100002', 'Sample Leader B', 'Chancellor', 2, DATE '2021-12-08', NULL),
     (3, 'Q100003', 'Sample Leader C', 'Prime Minister', 3, DATE '2024-10-01', NULL),
     (4, 'Q100004', 'Sample Leader D', 'President', 4, DATE '2025-01-20', NULL);
-INSERT INTO dim_event_type VALUES (1, '042', '04', 1, TRUE), (2, '190', '19', 4, FALSE);
+INSERT INTO dim_event_type (
+    event_type_key, cameo_code, event_description, root_code, quad_class, is_cooperative
+) VALUES
+    (1, '042', 'Make a visit', '04', 1, TRUE),
+    (2, '190', 'Use conventional military force, not specified below', '19', 4, FALSE);
 INSERT INTO dim_date
 SELECT CAST(d AS DATE), year(d), month(d), week(d), day(d)
 FROM generate_series(DATE '2024-12-17', DATE '2025-07-15', INTERVAL 1 DAY) AS t(d);
