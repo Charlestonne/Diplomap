@@ -1,11 +1,170 @@
+# Leaders in scope. Titles, QIDs and position QIDs checked against en.wikipedia and Wikidata on 2026-11-30.
+# position_qids restricts the P39 statements kept for dim_leader (SCD2): one version per selected mandate.
+
 - leader_id: macron
   leader_name: Emmanuel Macron
   leader_page: Emmanuel Macron
   leader_language: en
   represented_country_iso3: FRA
   represented_country_qid: Q142
-  position_qids: [Q191954] # Office scope: Macron as President of France
+  position_qids: [Q191954] # President of the French Republic
   trips_pages:
     - title: List of international presidential trips made by Emmanuel Macron
+      language: en
+      years: [2025]
+
+- leader_id: trump
+  leader_name: Donald Trump
+  leader_page: Donald Trump
+  leader_language: en
+  represented_country_iso3: USA
+  represented_country_qid: Q30
+  position_qids: [Q11696] # President of the United States (two mandates: 2017-2021 and from 2025-01-20)
+  trips_pages:
+    - title: List of international presidential trips made by Donald Trump
+      language: en
+      years: [2025]
+
+- leader_id: putin
+  leader_name: Vladimir Putin
+  leader_page: Vladimir Putin
+  leader_language: en
+  represented_country_iso3: RUS
+  represented_country_qid: Q159
+  position_qids: [Q218295] # President of Russia
+  trips_pages:
+    - title: List of international presidential trips made by Vladimir Putin
+      language: en
+      years: [2025]
+
+- leader_id: xi_jinping
+  leader_name: Xi Jinping
+  leader_page: Xi Jinping
+  leader_language: en
+  represented_country_iso3: CHN
+  represented_country_qid: Q148
+  position_qids: [Q655407] # President of the People's Republic of China (state office used for state visits)
+  trips_pages:
+    - title: List of international trips made by Xi Jinping
+      language: en
+      years: [2025]
+
+- leader_id: zelenskyy
+  leader_name: Volodymyr Zelenskyy
+  leader_page: Volodymyr Zelenskyy
+  leader_language: en
+  represented_country_iso3: UKR
+  represented_country_qid: Q212
+  position_qids: [Q579677] # President of Ukraine
+  trips_pages:
+    - title: List of international presidential trips made by Volodymyr Zelenskyy
+      language: en
+      years: [2025]
+
+- leader_id: erdogan
+  leader_name: Recep Tayyip Erdoğan
+  leader_page: Recep Tayyip Erdoğan
+  leader_language: en
+  represented_country_iso3: TUR
+  represented_country_qid: Q43
+  position_qids: [Q1922067] # President of Turkey
+  trips_pages:
+    - title: List of international presidential trips made by Recep Tayyip Erdoğan
+      language: en
+      years: [2025]
+
+- leader_id: lula
+  leader_name: Luiz Inácio Lula da Silva
+  leader_page: Luiz Inácio Lula da Silva
+  leader_language: en
+  represented_country_iso3: BRA
+  represented_country_qid: Q155
+  position_qids: [Q5176750] # President of Brazil
+  trips_pages:
+    - title: List of international presidential trips made by Luiz Inácio Lula da Silva
+      language: en
+      years: [2025]
+
+- leader_id: prabowo
+  leader_name: Prabowo Subianto
+  leader_page: Prabowo Subianto
+  leader_language: en
+  represented_country_iso3: IDN
+  represented_country_qid: Q252
+  position_qids: [Q11755916] # President of Indonesia
+  trips_pages:
+    - title: List of international presidential trips made by Prabowo Subianto
+      language: en
+      years: [2025]
+
+- leader_id: milei
+  leader_name: Javier Milei
+  leader_page: Javier Milei
+  leader_language: en
+  represented_country_iso3: ARG
+  represented_country_qid: Q414
+  position_qids: [Q12969145] # President of Argentina
+  trips_pages:
+    - title: List of international presidential trips made by Javier Milei
+      language: en
+      years: [2025]
+
+- leader_id: ramaphosa
+  leader_name: Cyril Ramaphosa
+  leader_page: Cyril Ramaphosa
+  leader_language: en
+  represented_country_iso3: ZAF
+  represented_country_qid: Q258
+  position_qids: [Q273884] # President of South Africa
+  trips_pages:
+    - title: List of international presidential trips made by Cyril Ramaphosa
+      language: en
+      years: [2025]
+
+- leader_id: marcos
+  leader_name: Bongbong Marcos
+  leader_page: Bongbong Marcos
+  leader_language: en
+  represented_country_iso3: PHL
+  represented_country_qid: Q928
+  position_qids: [Q1209571] # President of the Philippines
+  trips_pages:
+    - title: List of international presidential trips made by Bongbong Marcos
+      language: en
+      years: [2025]
+
+- leader_id: sisi
+  leader_name: Abdel Fattah el-Sisi
+  leader_page: Abdel Fattah el-Sisi
+  leader_language: en
+  represented_country_iso3: EGY
+  represented_country_qid: Q79
+  position_qids: [Q15618993] # President of Egypt
+  trips_pages:
+    - title: List of international presidential trips made by Abdel Fattah el-Sisi
+      language: en
+      years: [2025]
+
+- leader_id: al_sharaa
+  leader_name: Ahmed al-Sharaa
+  leader_page: Ahmed al-Sharaa
+  leader_language: en
+  represented_country_iso3: SYR
+  represented_country_qid: Q858
+  position_qids: [Q648464]
+  trips_pages:
+    - title: List of international presidential trips made by Ahmed al-Sharaa
+      language: en
+      years: [2025]
+
+- leader_id: lee_jae_myung
+  leader_name: Lee Jae Myung
+  leader_page: Lee Jae Myung
+  leader_language: en
+  represented_country_iso3: KOR
+  represented_country_qid: Q884
+  position_qids: [Q6296418] # President of South Korea (since 2025-06-04)
+  trips_pages:
+    - title: List of international presidential trips made by Lee Jae Myung
       language: en
       years: [2025]

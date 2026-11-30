@@ -36,7 +36,7 @@ def test_invalid_response_is_not_saved(tmp_path, changes):
 def test_collect_inventory_and_report_failure(tmp_path):
     assert load_inventory()[0]["leader_id"] == "macron"
     with patch("ingestion.wikipedia_trips.ingestion_pipeline.fetch_wikipedia_page", return_value=PAGE):
-        assert len(collect_pages(output=tmp_path)) == 1
+        assert len(collect_pages(output=tmp_path)) == len(load_inventory())
     with patch("ingestion.wikipedia_trips.ingestion_pipeline.fetch_wikipedia_page", side_effect=TimeoutError):
         with pytest.raises(TimeoutError):
             collect_pages(output=tmp_path, refresh=True)
@@ -48,7 +48,8 @@ def test_collect_reuses_complete_capture_without_downloading(tmp_path):
         second = collect_pages(output=tmp_path)
 
     assert second == first
-    fetch.assert_called_once()
+    # One download per configured page on the first run, none on the second.
+    assert fetch.call_count == sum(len(leader["trips_pages"]) for leader in load_inventory())
 
 
 def test_incomplete_save_can_be_retried(tmp_path):
