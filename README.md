@@ -63,7 +63,7 @@ On macOS, set `JUPYTER_UID` in `.env` to the output of `id -u` so Jupyter can sa
 | Neo4j Browser          | http://localhost:7474      | `neo4j` / `NEO4J_PASSWORD` of `.env`                          |
 | Backend (FastAPI docs) | http://localhost:8000/docs | none                                                                |
 | Jupyter                | http://localhost:8888      | `JUPYTER_TOKEN` of `.env`                                       |
-| Frontend image         | http://localhost:3000      | placeholder page for now: use the dev server below                  |
+| Frontend (DiploMap)    | http://localhost:3000      | none (calls the backend through `/api`)                             |
 
 Stop the stack with `docker compose down` (add `-v` to also delete the volumes, data included).
 
@@ -115,10 +115,12 @@ Follow the runs in the UI (*Grid* view of each DAG) or with `make dags` / `make 
 
 ### 3. Frontend (Globe and Network views) NOT TO BE REVIEWED FOR PART 2
 
-The frontend runs on its mock responses (`frontend/src/mocks/`) unless `VITE_API_URL` is set. The backend serves
-its routes at the root (`/leaders`, `/visits`, `/visits/{visit_key}/kpis`, `/network`, ...): with
-`DIPLOMAP_API_MODE=sample` (default) it answers the contract samples, with `warehouse` the data built by the
-pipeline.
+In the Docker stack, http://localhost:3000 serves the built app; its nginx forwards `/api/*` to the backend, which
+reads the warehouse published by `diplomap_build_warehouse` (`DIPLOMAP_API_MODE=warehouse`, the default; `sample`
+answers the contract samples instead). Until the DAG has published a warehouse, the API answers 503.
+
+The dev server runs on the mock responses (`frontend/src/mocks/`) unless `VITE_API_URL` is set. The backend serves
+its routes at the root (`/leaders`, `/visits`, `/visits/{visit_key}/kpis`, `/network`, ...).
 
 ```bash
 cd frontend
