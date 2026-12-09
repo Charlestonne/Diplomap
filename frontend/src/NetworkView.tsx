@@ -8,7 +8,7 @@ import { plural } from "./Globe";
 import { dateRange, flag, visitKind } from "./GlobeView";
 import type { NetworkNode } from "./types";
 
-const [W, LX, CX, TOP, ROW] = [640, 160, 480, 40, 72]; // leader column x, country column x, row spacing
+const [W, LX, CX, TOP, ROW] = [640, 200, 480, 40, 72]; // leader column x, country column x, row spacing
 const radius = (visits: number) => 14 + 5 * Math.sqrt(visits);
 const countryOf = (node: NetworkNode) => ({ iso3_code: node.iso3_code ?? node.id, country_name: node.label });
 const byLabel = (a: NetworkNode, b: NetworkNode) => a.label.localeCompare(b.label);
@@ -51,8 +51,11 @@ export default function NetworkView() {
 
   const rows = Math.max(leaders.length, countries.length);
   const H = 2 * TOP + (rows - 1) * ROW;
-  const place = (list: NetworkNode[], x: number, end: "source" | "target") =>
-    new Map(list.map((n, i) => [n.id, { x, y: TOP + (i + (rows - list.length) / 2) * ROW, r: radius(count(n.id, end)) }]));
+  // The shorter column spreads over the full height, so its nodes stay beside the longer one.
+  const place = (list: NetworkNode[], x: number, end: "source" | "target") => {
+    const step = (rows * ROW) / list.length;
+    return new Map(list.map((n, i) => [n.id, { x, y: TOP - ROW / 2 + (i + 0.5) * step, r: radius(count(n.id, end)) }]));
+  };
   const at = new Map([...place(leaders, LX, "source"), ...place(countries, CX, "target")]);
   const active = (source: string, target: string) => source === leaderId || target === country;
 
