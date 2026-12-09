@@ -143,7 +143,7 @@ def network_rows() -> dict[str, list[dict]]:
     """Rows shaped like P4's three queries for the sample data, with neo4j.time.Date values.
 
     leader_country_graph returns one REPRESENTS row per dim_leader version (Sample Leader B
-    has two, both for Japan); reciprocal_visits collects leader names, as in queries.cypher.
+    has two, both for Japan); reciprocal_visits collects leader ids, as in queries.cypher.
     """
     from neo4j.time import Date
 
@@ -178,7 +178,7 @@ def network_rows() -> dict[str, list[dict]]:
     shared = [{"leader_a_id": "Q100001", "leader_a": names["Q100001"], "leader_b_id": "Q100003",
                "leader_b": names["Q100003"], "n_shared": 1, "shared_countries": ["JPN"]}]
     reciprocal = [{"country_a": "FRA", "country_b": "JPN",
-                   "leaders_a_to_b": [names["Q100001"]], "leaders_b_to_a": [names["Q100002"]],
+                   "leaders_a_to_b": ["Q100001"], "leaders_b_to_a": ["Q100002"],
                    "first_a_to_b": nd("2025-03-10"), "first_b_to_a": nd("2025-05-20")}]
     return {"leader_country_graph": graph, "shared_destinations": shared, "reciprocal_visits": reciprocal}
 

@@ -342,27 +342,9 @@ def network_payload(rows: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
         for r in rows["shared_destinations"]
     ]
 
-    # TODO(remove when the query returns ids): reciprocal_visits collects leader names; map them
-    # back to ids through the graph rows and refuse an ambiguous or unknown name.
-    ids_by_name: dict[str, set[str]] = {}
-    for leader_id, name in leaders.items():
-        ids_by_name.setdefault(name, set()).add(leader_id)
-
-    def ids_of(names: list[str]) -> list[str]:
-        result = set()
-        for name in names:
-            ids = ids_by_name.get(name, set())
-            if len(ids) != 1:
-                raise Unavailable(
-                    f"reciprocal_visits: leader name {name!r} matches {len(ids)} leader ids; "
-                    "the query must return leader ids"
-                )
-            result |= ids
-        return sorted(result)
-
     reciprocal = [
         {"country_a": r["country_a"], "country_b": r["country_b"],
-         "leaders_a_to_b": ids_of(r["leaders_a_to_b"]), "leaders_b_to_a": ids_of(r["leaders_b_to_a"]),
+         "leaders_a_to_b": sorted(r["leaders_a_to_b"]), "leaders_b_to_a": sorted(r["leaders_b_to_a"]),
          "first_a_to_b": _iso(r["first_a_to_b"]), "first_b_to_a": _iso(r["first_b_to_a"])}
         for r in rows["reciprocal_visits"]
     ]
