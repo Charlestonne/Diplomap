@@ -49,10 +49,12 @@ with DAG(
         write_manifest(output_dir, rows)
         if not rows:
             raise RuntimeError(f"No GDELT export was found for {first_day}..{last_day}")
+        # rows come from GDELT's catalog: a day without rows is a source outage (e.g. 2025-06-14 18:00 to
+        # 2025-07-02), nothing to retry. Warn and go on; the KPIs flag the affected visits as low volume.
         downloaded_days = {str(row["date_utc"]) for row in rows}
         missing_days = sorted(expected_days - downloaded_days)
         if missing_days:
-            raise RuntimeError(f"No GDELT exports found for UTC dates: {missing_days}")
+            print(f"WARNING: GDELT published no export for {len(missing_days)} UTC date(s): {missing_days}")
         failures = [row for row in rows if not row["integrity_ok"]]
         if failures:
             raise RuntimeError(f"{len(failures)} GDELT archive(s) failed integrity checks")
