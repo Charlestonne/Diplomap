@@ -109,15 +109,39 @@ make trigger-gdelt GDELT_START_DATE=2024-12-17 GDELT_END_DATE=2025-01-15   # sho
 > it to a few weeks, for example `GDELT_END_DATE=2025-01-15`. The warehouse is still built, only the visits
 > covered by the downloaded days get KPIs.
 
-Follow the runs in the UI (*Grid* view of each DAG) or with `make dags` / `make errors`. Once
-`diplomap_build_warehouse` has succeeded, point the backend at the real data: set `DIPLOMAP_API_MODE=warehouse` in
-`.env`, then `docker compose up -d backend`.
+Follow the runs in the UI (*Grid* view of each DAG) or with `make dags` / `make errors`.
+
+> **Full GDELT period.** To get KPIs for every visit (January to June 2025), run GDELT from `2024-12-17` to
+> `2025-08-14` (15-day windows around the visits, plus 30 days of reporting delay): about 22,500 exports,
+> 1.5 GB, around 3 hours. GDELT published nothing from 2025-06-14 18:00 to 2025-07-02 (source outage): the DAG
+> logs a warning for those days and goes on.
+>
+> **Re-running GDELT alone does not rebuild the warehouse.** `diplomap_build_warehouse` waits for new GDELT
+> **and** new Wikidata data. After a GDELT-only run, trigger it by hand (UI *Trigger*, or
+> `docker compose exec airflow-scheduler airflow dags trigger diplomap_build_warehouse`).
+>
+> **Keep the machine awake (macOS).** If the Mac sleeps (idle sleep or closed lid), Docker freezes and Airflow kills
+> the running task when it wakes up (`Too many failed heartbeats`). For long runs, stay on power with the lid open
+> and run `caffeinate -dis` in a terminal. Never trigger a second GDELT run while one is loading: both write
+> `diplomap.duckdb`, and the second fails with `Conflicting lock is held`.
+
+#### Pitfalls when testing the frontend
+
+1. **`DIPLOMAP_API_MODE` in an old `.env`.** `.env` files copied from an older `.env.example` still hold
+   `DIPLOMAP_API_MODE=sample`, which overrides the `warehouse` default of `docker-compose.yml`: the app then shows the
+   contract samples (4 example visits), not the pipeline data. Set `DIPLOMAP_API_MODE=warehouse` in `.env`, then
+   `docker compose up -d backend`. Check with `docker compose exec backend env | grep DIPLOMAP_API_MODE`.
+2. **No published warehouse yet.** In `warehouse` mode the API reads `/data/warehouse/diplomap.duckdb`, which
+   only exists once `diplomap_build_warehouse` has succeeded in your own stack (the `data` volume is local, it is
+   not shared through git). Until then every route answers **503** and the app shows the error. Run the pipeline
+   above first (see the full-period and stay-awake notes).
 
 ### 3. Frontend (Globe and Network views) NOT TO BE REVIEWED FOR PART 2
 
 In the Docker stack, http://localhost:3000 serves the built app; its nginx forwards `/api/*` to the backend, which
 reads the warehouse published by `diplomap_build_warehouse` (`DIPLOMAP_API_MODE=warehouse`, the default; `sample`
-answers the contract samples instead). Until the DAG has published a warehouse, the API answers 503.
+answers the contract samples instead). Until the DAG has published a warehouse, the API answers 503: see the
+pitfalls at the end of section 2.
 
 The dev server runs on the mock responses (`frontend/src/mocks/`) unless `VITE_API_URL` is set. The backend serves
 its routes at the root (`/leaders`, `/visits`, `/visits/{visit_key}/kpis`, `/network`, ...).
