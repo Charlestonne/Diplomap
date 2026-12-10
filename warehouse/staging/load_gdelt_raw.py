@@ -161,6 +161,8 @@ def load_archive(
     ).fetchone()[0]
     with csv_path.open("rb") as stream:
         raw_rows = sum(1 for _ in stream)
+    # Delete the extracted CSV now: kept until the end of a full-period load, they fill the disk (~20 GB).
+    csv_path.unlink()
     return {
         "file": archive.name,
         "raw_rows": raw_rows,
