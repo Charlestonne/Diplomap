@@ -1,5 +1,6 @@
 -- stg_gdelt_raw -> stg_gdelt_event: the four GDELT rules accepted at C-06.
 -- Options, numbers and effect on volume: warehouse/profiling/gdelt_rules.md.
+-- The context columns at the end of the SELECT change no row: they feed the stricter variants under study
 
 CREATE OR REPLACE TABLE stg_gdelt_event AS
 WITH typed AS (
@@ -40,7 +41,22 @@ SELECT GlobalEventID          AS gdelt_event_id,
        NumMentions            AS num_mentions,
        IsRootEvent = 1        AS is_root_event,   -- kept for the P2-04 sensitivity variant
        SOURCEURL              AS source_url,
-       source_file
+       source_file,
+       -- Context columns kept so that stricter variants (state actors, place of the
+       -- action, reposted wire stories) can be measured on stg_gdelt_event without reloading the raw files.
+       Actor1Code             AS actor1_code,          -- full CAMEO actor code, e.g. USAGOV, PSEREB
+       Actor1Name             AS actor1_name,          -- name as read in the article, e.g. FRANCE, FRENCH, PARIS
+       Actor1Type1Code        AS actor1_type1_code,    -- GOV, MIL, REB, BUS, MED...; NULL when GDELT gives none
+       Actor1Type2Code        AS actor1_type2_code,
+       Actor2Code             AS actor2_code,
+       Actor2Name             AS actor2_name,
+       Actor2Type1Code        AS actor2_type1_code,
+       Actor2Type2Code        AS actor2_type2_code,
+       EventBaseCode          AS event_base_code,
+       NumSources             AS num_sources,
+       NumArticles            AS num_articles,
+       ActionGeo_Type         AS action_geo_type,          -- 1 country, 2-3 US state/city, 4-5 world city/region
+       ActionGeo_CountryCode  AS action_geo_country_code   -- FIPS 10-4, not CAMEO: map through dim_country.fips_code
 FROM kept
 -- R4: one row per action, pair and article; the first reported is kept.
 QUALIFY row_number() OVER (
