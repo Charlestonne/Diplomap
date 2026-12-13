@@ -1,4 +1,4 @@
--- stg_gdelt_raw -> stg_gdelt_event: the four GDELT rules accepted at C-06.
+-- stg_gdelt_raw -> stg_gdelt_event: the four GDELT rules accepted at C-06 (R1-R4), then the stricter rules R5+.
 -- Options, numbers and effect on volume: warehouse/profiling/gdelt_rules.md.
 -- The context columns at the end of the SELECT change no row: they feed the stricter variants under study
 
@@ -27,6 +27,15 @@ kept AS (
       AND date_diff('day', event_date, date_added::DATE) BETWEEN 0 AND 30 -- Only events reported after they happened are kept; the 30-day limit is arbitrary.
       -- R3: noise filter.
       AND NumMentions >= 2
+      -- R5: no actor identified as non-state. A country code is not the state: an armed group outside the army
+      -- (TURUAF) is coded TUR, Microsoft (MNCUSA) USA. Actors without any type (most events) are kept since nothing says they are not the state.
+      -- Applied before R4, so that a state row is not dropped as the copy of a non-state row of the same article
+      AND NOT list_has_any(
+              [Actor1Type1Code, Actor1Type2Code, Actor1Type3Code, Actor2Type1Code, Actor2Type2Code, Actor2Type3Code],
+              ['REB', 'INS', 'SEP', 'UAF',                      -- armed groups: rebels, insurgents, separatists, unaligned
+               'OPP', 'CVL', 'CRM', 'REF', 'SET', 'ELI',        -- opposition, civilians, criminals, refugees, settlers, elites
+               'BUS', 'MNC', 'MED', 'EDU', 'LAB', 'AGR',        -- companies, media, education, labour, agriculture
+               'NGO', 'NGM', 'HLH', 'HRI', 'ENV', 'DEV', 'REL', 'AMN', 'IRC', 'GRP'])  -- NGOs and civil society
 )
 SELECT GlobalEventID          AS gdelt_event_id,
        event_date,
