@@ -1,4 +1,4 @@
--- stg_gdelt_raw -> stg_gdelt_event: the four GDELT rules accepted at C-06 (R1-R4), then the stricter rules R5+.
+-- stg_gdelt_raw -> stg_gdelt_event: the four GDELT rules accepted at C-06 (R1-R4), then R5 (non-state actors).
 -- Options, numbers and effect on volume: warehouse/profiling/gdelt_rules.md.
 -- The context columns at the end of the SELECT change no row: they feed the stricter variants under study
 
