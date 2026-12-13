@@ -26,8 +26,8 @@ KEPT = dict(
     QuadClass=1, GoldsteinScale=1.9, AvgTone=-1.5, NumMentions=4, IsRootEvent=1,
     SOURCEURL="http://a", source_file="f.zip",
     # Context columns: carried through, read by no rule.
-    Actor1Code="FRAGOV", Actor1Name="FRANCE", Actor1Type1Code="GOV", Actor1Type2Code=None,
-    Actor2Code="DEU", Actor2Name="GERMANY", Actor2Type1Code=None, Actor2Type2Code=None,
+    Actor1Code="FRAGOV", Actor1Name="FRANCE", Actor1Type1Code="GOV", Actor1Type2Code=None, Actor1Type3Code=None,
+    Actor2Code="DEU", Actor2Name="GERMANY", Actor2Type1Code=None, Actor2Type2Code=None, Actor2Type3Code=None,
     EventBaseCode="042", NumSources=1, NumArticles=3, ActionGeo_Type=1, ActionGeo_CountryCode="GM",
 )
 CASES = {
@@ -42,6 +42,12 @@ CASES = {
     10: dict(Actor1CountryCode="DEU", Actor2CountryCode="FRA"),  # kept: other direction
     11: dict(SOURCEURL="http://b"),                        # kept: other article
     12: dict(DATEADDED=20250209120000, SOURCEURL="http://c"),  # kept: exactly 30 days late (R2 boundary)
+    13: dict(Actor2Type1Code="REB", SOURCEURL="http://d"),  # R5 armed group on one side
+    14: dict(Actor1Type2Code="MNC", SOURCEURL="http://e"),  # R5 state type first, company second
+    15: dict(Actor2Type3Code="MED", SOURCEURL="http://f"),  # R5 non-state type in third position
+    # R5 before R4: same action, pair and article as event 1 and reported earlier, but non-state. Dropped by R5,
+    # so it cannot make event 1 a copy.
+    16: dict(DATEADDED=20250110110000, Actor1Type1Code="REB"),
 }
 
 
