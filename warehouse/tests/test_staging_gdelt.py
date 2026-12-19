@@ -25,6 +25,10 @@ KEPT = dict(
     Actor1CountryCode="FRA", Actor2CountryCode="DEU", EventCode="042", EventRootCode="04",
     QuadClass=1, GoldsteinScale=1.9, AvgTone=-1.5, NumMentions=4, IsRootEvent=1,
     SOURCEURL="http://a", source_file="f.zip",
+    # Context columns: carried through, read by no rule.
+    Actor1Code="FRAGOV", Actor1Name="FRANCE", Actor1Type1Code="GOV", Actor1Type2Code=None, Actor1Type3Code=None,
+    Actor2Code="DEU", Actor2Name="GERMANY", Actor2Type1Code=None, Actor2Type2Code=None, Actor2Type3Code=None,
+    EventBaseCode="042", NumSources=1, NumArticles=3, ActionGeo_Type=1, ActionGeo_CountryCode="GM",
 )
 CASES = {
     2: dict(Actor2CountryCode=None),                       # R1 missing country
@@ -38,21 +42,45 @@ CASES = {
     10: dict(Actor1CountryCode="DEU", Actor2CountryCode="FRA"),  # kept: other direction
     11: dict(SOURCEURL="http://b"),                        # kept: other article
     12: dict(DATEADDED=20250209120000, SOURCEURL="http://c"),  # kept: exactly 30 days late (R2 boundary)
+    13: dict(Actor2Type1Code="REB", SOURCEURL="http://d"),  # R5 armed group on one side
+    14: dict(Actor1Type2Code="MNC", SOURCEURL="http://e"),  # R5 state type first, company second
+    15: dict(Actor2Type3Code="MED", SOURCEURL="http://f"),  # R5 non-state type in third position
+    # R5 before R4: same action, pair and article as event 1 and reported earlier, but non-state. Dropped by R5,
+    # so it cannot make event 1 a copy.
+    16: dict(DATEADDED=20250110110000, Actor1Type1Code="REB"),
 }
 
 
-def test_rules_keep_and_drop_the_right_events():
+def build(rows):
     connection = duckdb.connect()
     loader.create_schema(connection)
-    rows = [KEPT] + [{**KEPT, "GlobalEventID": event_id, **change} for event_id, change in CASES.items()]
     columns = list(KEPT)
     connection.executemany(
         f"INSERT INTO stg_gdelt_raw ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
         [[row[c] for c in columns] for row in rows],
     )
-
     connection.execute(GDELT_SQL.read_text())
+    return connection
+
+
+def test_rules_keep_and_drop_the_right_events():
+    rows = [KEPT] + [{**KEPT, "GlobalEventID": event_id, **change} for event_id, change in CASES.items()]
+    connection = build(rows)
 
     kept = [r[0] for r in connection.execute(
         "SELECT gdelt_event_id FROM stg_gdelt_event ORDER BY 1").fetchall()]
     assert kept == [1, 10, 11, 12]
+
+
+def test_context_columns_are_carried_through():
+    connection = build([KEPT])
+
+    row = connection.execute(
+        """
+        SELECT actor1_code, actor1_name, actor1_type1_code, actor1_type2_code,
+               actor2_code, actor2_name, actor2_type1_code, actor2_type2_code,
+               event_base_code, num_sources, num_articles, action_geo_type, action_geo_country_code
+        FROM stg_gdelt_event
+        """
+    ).fetchall()
+    assert row == [("FRAGOV", "FRANCE", "GOV", None, "DEU", "GERMANY", None, None, "042", 1, 3, 1, "GM")]

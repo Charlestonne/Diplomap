@@ -4,7 +4,7 @@ The visit KPIs compare GDELT events before and after a visit. Each measure says 
 **tone is the tone of articles, Goldstein is the type of event, and both depend on how much a country pair is covered.**
 P4 reads this note before fixing `v_kpi_visit` (P4-04); the report reuses it.
 
-Numbers: `stg_gdelt_event` on the spike week (17–23 Dec 2024, 68,987 events after the four rules of
+Numbers: `stg_gdelt_event` on the spike week (17–23 Dec 2024, 68,987 events after rules R1–R4 of
 `gdelt_rules.md`). One week before Christmas, so volumes are indicative.
 
 ## The measures

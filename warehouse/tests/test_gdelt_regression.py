@@ -6,7 +6,7 @@ Run from the repository root:
 
 Requires: duckdb, psutil, pytest.
 
-fixtures/gdelt_regression/regression.export.CSV.zip holds 29 real GDELT lines of the spike week (raw text, untouched),
+fixtures/gdelt_regression/regression.export.CSV.zip holds 31 real GDELT lines of the spike week and of 10 Feb 2025 (raw text, untouched),
 one or more per difficult case; cases.csv says why each line is there and whether the rules keep it.
 The full chain runs on them: raw load, staging rules (build_stg_gdelt_event.sql), quality gate.
 
@@ -54,7 +54,7 @@ def as_csv(connection):
 
 def test_each_case_is_kept_or_dropped_as_expected(tmp_path):
     connection = run_chain(tmp_path)
-    assert connection.execute("SELECT count(*) FROM stg_gdelt_raw").fetchone()[0] == 29
+    assert connection.execute("SELECT count(*) FROM stg_gdelt_raw").fetchone()[0] == 31
     assert connection.execute("SELECT count(*) FROM stg_gdelt_raw_rejects").fetchone()[0] == 0
 
     with CASES.open() as stream:
