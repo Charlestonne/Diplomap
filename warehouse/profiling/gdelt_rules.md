@@ -1,12 +1,16 @@
 # GDELT rules dossier (P2-02, C-06)
 
-The four rules below are accepted and implemented in `warehouse/staging/build_stg_gdelt_event.sql` (`stg_gdelt_raw` → `stg_gdelt_event`,
-tested in `warehouse/tests/test_staging_gdelt.py`). On the spike week (17–23 Dec 2024) they take **813,679 raw events to
-68,987 usable state-pair events (8.5 %)**. Each rule gives its options, the number that decided it, and its effect on volume.
+The five rules below are accepted and implemented in `warehouse/staging/build_stg_gdelt_event.sql` (`stg_gdelt_raw` → `stg_gdelt_event`,
+tested in `warehouse/tests/test_staging_gdelt.py` and `warehouse/tests/test_gdelt_regression.py`). R1–R4 were accepted
+at C-06; on the spike week (17–23 Dec 2024) they take **813,679 raw events to 68,987 usable state-pair events (8.5 %)**.
+R5 was added after an audit of what R1–R4 let through (December 2026). Each rule gives its options, the number that
+decided it, and its effect on volume.
 
-Every number comes from `gdelt_profiling.ipynb` (section in brackets), run on `stg_gdelt_raw` loaded with
-`warehouse/staging/load_gdelt_raw.py`. Visit windows are ±15 days around January–June 2025 visits (checks on
-`fact_visit` in `schema.sql`), so the study period is 17/12/2024–15/07/2025.
+R1–R4 numbers come from `gdelt_profiling.ipynb` (section in brackets), run on `stg_gdelt_raw` loaded with
+`warehouse/staging/load_gdelt_raw.py`. R5 numbers come from the full GDELT exports of **10 Feb 2025** (96 files), run
+through the same loader and staging SQL; they are not in the notebook yet. 10 Feb 2025 is the first day of Narendra
+Modi's visit to France, used as a known visitor–host pair (FRA–IND). Visit windows are ±15 days around January–June 2025 visits (checks on `fact_visit` in `schema.sql`), so
+the study period is 17/12/2024–15/07/2025.
 
 ## Funnel of the accepted rules
 
@@ -18,6 +22,7 @@ Every number comes from `gdelt_profiling.ipynb` (section in brackets), run on `s
 | 2 | R2: reported within 30 days of the event | 136,932 | 100 % |
 | 3 | R3: `NumMentions >= 2` | 104,975 | 76.7 % |
 | 4 | R4: one row per (day, pair, CAMEO code, article) | 68,987 | 65.7 % |
+| 5 | R5: no actor identified as non-state | not measured on the spike week | 86.7 % on 10 Feb 2025 |
 
 On the spike week the 30-day limit removes nothing once the period bound applies: every event reported more than 30
 days late is also dated before 17/12/2024. It matters for the full period, at the end of the last windows.
@@ -110,12 +115,59 @@ reported (`DATEADDED`, then lowest `GlobalEventID`). Exact `GlobalEventID` uniqu
   key shifts tone by +0.42, so it removes information, not duplicates. The 66.5 % "near duplicates" of the profiling [6]
   come from this key.
 
+## R5 — Non-state actors
+
+**Accepted: drop an event when any of the six actor type codes (`Actor1Type1Code`…`Actor2Type3Code`) is non-state.
+Actors without any type code are kept. Applied before R4.**
+
+R1 keeps any event between two different country codes, but GDELT gives an actor the country it belongs to, whatever
+the actor is: an armed group outside the army is coded `TURUAF` (Turkey), Microsoft `MNCUSA` (United States). Those
+events then count as relations between the two states.
+
+| Type codes dropped | Meaning |
+| --- | --- |
+| `REB`, `INS`, `SEP`, `UAF` | Armed groups: rebels, insurgents, separatists, unaligned armed forces |
+| `OPP`, `CVL`, `CRM`, `REF`, `SET`, `ELI` | Opposition, civilians, criminals, refugees, settlers, elites (former officials, celebrities) |
+| `BUS`, `MNC`, `MED`, `EDU`, `LAB`, `AGR` | Companies, multinationals, media, education, labour, agriculture |
+| `NGO`, `NGM`, `HLH`, `HRI`, `ENV`, `DEV`, `REL`, `AMN`, `IRC`, `GRP` | NGOs and civil society |
+
+State types (`GOV`, `MIL`, `LEG`, `JUD`, `COP`, `SPY`) and the modifiers `MOD`/`RAD` are kept.
+
+| Effect on 10 Feb 2025 (R5 on top of R1–R4) | Before | After |
+| --- | ---: | ---: |
+| Events | 10,605 | 9,197 (−13.3 %) |
+| Mean tone | −1.79 | −1.63 |
+| Cooperative share | 77.2 % | 77.5 % |
+| FRA–IND (day of the visit) | 25 | 24 |
+| ISR–PSE | 835 | 496 |
+
+- **Most dropped types:** `REB` 376, `MED` 282, `MNC` 186, `ELI` 145, `CVL` 114 actor slots. `GOV` also appears among
+  dropped events (323 slots): a government facing a non-state actor of another country.
+- **Untyped actors stay** (73.5 % of R1–R4 events have no type on either side): nothing says they are not the state.
+- **Before R4:** a non-state row reported first in the same article would otherwise make the state row a copy and drop
+  it. Applied in this order, the staging SQL keeps 9,201 events on 10 Feb 2025 (four more than R5 run after R4).
+- **De facto governments typed as armed groups are dropped:** GDELT codes the Taliban `AFGINSTAL` (type `INS`), so
+  R5 drops meetings with the de facto government of Afghanistan (for example a Norwegian diplomat meeting Taliban
+  officials).
+- **Tests:** unit cases in `test_staging_gdelt.py` (type in position 1, 2 and 3; non-state row reported before a state
+  row of the same article); two real lines of 10 Feb 2025 in the regression set (`TURUAF`–USA, `MNCUSA`–POL).
+
+## Context columns kept in `stg_gdelt_event`
+
+`stg_gdelt_event` also carries columns that no rule reads yet, so that stricter variants can be measured without
+reloading the raw files: `actor1_code`/`actor2_code` (full CAMEO actor code), `actor1_name`/`actor2_name`, the first two
+type codes of each actor, `event_base_code`, `num_sources`, `num_articles`, `action_geo_type` and
+`action_geo_country_code` (FIPS 10-4: map it through `dim_country.fips_code`). `fact_gdelt_event` and the views select
+their columns explicitly and do not carry them.
+
 ## Decisions and follow-ups
 
 - [x] R1: state pairs only, region codes and IGOs out, no geo fallback until the P3-07 check
 - [x] R2: `Day` as reference date inside the study period, 30-day reporting limit
 - [x] R3: `NumMentions >= 2`; `is_root_event` kept in `stg_gdelt_event` for the P2-04 sensitivity variant
 - [x] R4: dedup key (day, directed pair, `EventCode`, URL), first reported kept
+- [x] R5: no actor typed non-state, applied before R4
+- [x] Context columns kept in `stg_gdelt_event`
 - [ ] Ask P1 to extend ingestion to 14/08/2025 (P1-09)
 - [ ] Propose to P4 the `fact_gdelt_event` contract change: out-of-period events filtered, not quarantined
 - [ ] Geo fallback: hand-check 50 rescued events once P3-07 delivers the FIPS mapping

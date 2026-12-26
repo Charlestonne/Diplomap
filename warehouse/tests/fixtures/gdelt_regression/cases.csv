@@ -28,3 +28,5 @@ gdelt_event_id,case,expected
 1217091635,"valid state pair, CAMEO code with leading zero",kept
 1217107517,single mention,dropped R3
 1217250350,"valid state pair, CAMEO code with leading zero",kept
+1225653682,"armed group coded as its country (TURUAF, unaligned armed forces coded Turkey, against the US)",dropped R5
+1225682500,"company coded as its country (Microsoft, MNCUSA, against Poland)",dropped R5
