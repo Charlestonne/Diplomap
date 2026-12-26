@@ -27,7 +27,9 @@ in brackets. The rules built on them, with their options and effect on volume, a
 | `NumMentions` median / 90th percentile | 4 / 10 | [5] |
 | `NumSources` 90th percentile | 1 | [5] |
 | Distinct country pairs; share of the top 100 | 4,193; 49.4 % | [7] |
-| **Events after R1–R4 (`stg_gdelt_event` before R5)** | **68,987 (8.5 %)** | [9] |
+| **Events after R1–R4 (pre-R5 variant)** | **68,987 (8.5 %)** | [9] |
+| **Events after R1–R5 on spike week** | **60,880** | `gdelt_rules.md`, R6 |
+| **Events after R1–R6 on spike week** | **1,201 (0.15 % of raw; 2.0 % of R1–R5)** | `gdelt_rules.md`, R6 |
 
 The unresolved country codes are listed for P3 in `warehouse/profiling/unresolved_country_codes.csv`.
 

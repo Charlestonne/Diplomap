@@ -1,6 +1,6 @@
--- stg_gdelt_raw -> stg_gdelt_event: the four GDELT rules accepted at C-06 (R1-R4), then R5 (non-state actors).
+-- stg_gdelt_raw -> stg_gdelt_event: R1-R6, including non-state exclusion and explicit state actors.
 -- Options, numbers and effect on volume: warehouse/profiling/gdelt_rules.md.
--- The context columns at the end of the SELECT change no row: they feed the stricter variants under study
+-- Context columns are kept for analysis and audit without reloading the raw files.
 
 CREATE OR REPLACE TABLE stg_gdelt_event AS
 WITH typed AS (
@@ -36,6 +36,13 @@ kept AS (
                'OPP', 'CVL', 'CRM', 'REF', 'SET', 'ELI',        -- opposition, civilians, criminals, refugees, settlers, elites
                'BUS', 'MNC', 'MED', 'EDU', 'LAB', 'AGR',        -- companies, media, education, labour, agriculture
                'NGO', 'NGM', 'HLH', 'HRI', 'ENV', 'DEV', 'REL', 'AMN', 'IRC', 'GRP'])  -- NGOs and civil society
+      -- R6: require positive evidence of a state actor on both sides. Untyped actors are excluded.
+      AND list_has_any(
+              [Actor1Type1Code, Actor1Type2Code, Actor1Type3Code],
+              ['GOV', 'MIL', 'LEG', 'JUD', 'COP', 'SPY'])
+      AND list_has_any(
+              [Actor2Type1Code, Actor2Type2Code, Actor2Type3Code],
+              ['GOV', 'MIL', 'LEG', 'JUD', 'COP', 'SPY'])
 )
 SELECT GlobalEventID          AS gdelt_event_id,
        event_date,
@@ -57,10 +64,12 @@ SELECT GlobalEventID          AS gdelt_event_id,
        Actor1Name             AS actor1_name,          -- name as read in the article, e.g. FRANCE, FRENCH, PARIS
        Actor1Type1Code        AS actor1_type1_code,    -- GOV, MIL, REB, BUS, MED...; NULL when GDELT gives none
        Actor1Type2Code        AS actor1_type2_code,
+       Actor1Type3Code        AS actor1_type3_code,
        Actor2Code             AS actor2_code,
        Actor2Name             AS actor2_name,
        Actor2Type1Code        AS actor2_type1_code,
        Actor2Type2Code        AS actor2_type2_code,
+       Actor2Type3Code        AS actor2_type3_code,
        EventBaseCode          AS event_base_code,
        NumSources             AS num_sources,
        NumArticles            AS num_articles,

@@ -25,6 +25,7 @@ import quarantine as gate  # noqa: E402
 VALID = dict(
     GlobalEventID=1, Day=20250110, DATEADDED=20250110120000,
     Actor1CountryCode="FRA", Actor2CountryCode="DEU", EventCode="042", EventRootCode="04",
+    Actor1Type1Code="GOV", Actor2Type1Code="GOV",
     QuadClass=1, GoldsteinScale=1.9, AvgTone=-1.5, NumMentions=4, IsRootEvent=1,
     SOURCEURL="http://a", source_file="f.zip",
 )

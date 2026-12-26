@@ -1,5 +1,5 @@
 -- GDELT coverage indicators (P2-07), refreshed by quarantine.py when the GDELT staging tables exist.
--- "Rejected" = raw events of the day that did not reach stg_gdelt_event: dropped by the four staging rules
+-- "Rejected" = raw events of the day that did not reach stg_gdelt_event: dropped by the six staging rules
 -- (warehouse/staging/build_stg_gdelt_event.sql) or quarantined by the quality gate.
 
 -- One row per event date: raw volume, kept volume, quarantined volume and the share rejected.
