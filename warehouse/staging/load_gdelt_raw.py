@@ -83,14 +83,20 @@ TABLE_NAME = "stg_gdelt_raw"
 REJECTS_TABLE = "stg_gdelt_raw_rejects"
 
 
-def create_schema(connection: duckdb.DuckDBPyConnection) -> None:
-    columns = ",\n".join(f'"{name}" {kind}' for name, kind in GDELT_COLUMNS)
-    connection.execute(f"CREATE TABLE IF NOT EXISTS {TABLE_NAME} ({columns})")
+def create_raw_tables(
+    connection: duckdb.DuckDBPyConnection,
+    table: str,
+    columns: list[tuple[str, str]],
+    rejects_table: str,
+) -> None:
+    """Create a raw table with its lineage column, and the table of its unreadable lines."""
+    definitions = ",\n".join(f'"{name}" {kind}' for name, kind in columns)
+    connection.execute(f"CREATE TABLE IF NOT EXISTS {table} ({definitions})")
     # Lineage: the archive each row came from, so a file can be reloaded without duplicates.
-    connection.execute(f"ALTER TABLE {TABLE_NAME} ADD COLUMN IF NOT EXISTS source_file VARCHAR")
+    connection.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS source_file VARCHAR")
     connection.execute(
         f"""
-        CREATE TABLE IF NOT EXISTS {REJECTS_TABLE} (
+        CREATE TABLE IF NOT EXISTS {rejects_table} (
             file_name VARCHAR,
             reject_line BIGINT,
             reject_reason VARCHAR,
@@ -98,6 +104,10 @@ def create_schema(connection: duckdb.DuckDBPyConnection) -> None:
         )
         """
     )
+
+
+def create_schema(connection: duckdb.DuckDBPyConnection) -> None:
+    create_raw_tables(connection, TABLE_NAME, GDELT_COLUMNS, REJECTS_TABLE)
 
 
 def extract_csv(archive: Path, temporary_dir: Path) -> Path:
@@ -112,30 +122,34 @@ def extract_csv(archive: Path, temporary_dir: Path) -> Path:
     return target
 
 
-def load_archive(
+def load_csv_archive(
     connection: duckdb.DuckDBPyConnection,
     archive: Path,
     temporary_dir: Path,
+    table: str,
+    columns: list[tuple[str, str]],
+    rejects_table: str,
 ) -> dict[str, int | str]:
+    """Replace the rows of one GDELT archive in a raw table; unreadable lines go to the rejects table."""
     csv_path = extract_csv(archive, temporary_dir)
-    columns = "{" + ", ".join(f"'{name}': '{kind}'" for name, kind in GDELT_COLUMNS) + "}"
+    column_types = "{" + ", ".join(f"'{name}': '{kind}'" for name, kind in columns) + "}"
     # DuckDB keeps rejected lines in session-wide temp tables; clear them per file.
     connection.execute("DROP TABLE IF EXISTS reject_errors")
     connection.execute("DROP TABLE IF EXISTS reject_scans")
     connection.begin()
     try:
         # Replace this file's rows so a rerun never duplicates them.
-        connection.execute(f"DELETE FROM {TABLE_NAME} WHERE source_file = ?", [archive.name])
-        connection.execute(f"DELETE FROM {REJECTS_TABLE} WHERE file_name = ?", [archive.name])
+        connection.execute(f"DELETE FROM {table} WHERE source_file = ?", [archive.name])
+        connection.execute(f"DELETE FROM {rejects_table} WHERE file_name = ?", [archive.name])
         connection.execute(
             f"""
-            INSERT INTO {TABLE_NAME}
+            INSERT INTO {table}
             SELECT *, ? AS source_file
             FROM read_csv(
                 '{csv_path.as_posix()}',
                 delim='\\t',
                 header=false,
-                columns={columns},
+                columns={column_types},
                 nullstr='',
                 store_rejects=true
             )
@@ -144,7 +158,7 @@ def load_archive(
         )
         connection.execute(
             f"""
-            INSERT INTO {REJECTS_TABLE}
+            INSERT INTO {rejects_table}
             SELECT ?, line, error_type || ': ' || error_message, csv_line
             FROM reject_errors
             -- One row per bad line: a truncated line otherwise logs one error per missing column.
@@ -157,7 +171,7 @@ def load_archive(
         connection.rollback()
         raise
     loaded_rows = connection.execute(
-        f"SELECT COUNT(*) FROM {TABLE_NAME} WHERE source_file = ?", [archive.name]
+        f"SELECT COUNT(*) FROM {table} WHERE source_file = ?", [archive.name]
     ).fetchone()[0]
     with csv_path.open("rb") as stream:
         raw_rows = sum(1 for _ in stream)
@@ -169,15 +183,31 @@ def load_archive(
     }
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--raw-dir", type=Path, default=Path("data/raw_landing/gdelt"))
+def load_archive(
+    connection: duckdb.DuckDBPyConnection,
+    archive: Path,
+    temporary_dir: Path,
+) -> dict[str, int | str]:
+    return load_csv_archive(connection, archive, temporary_dir, TABLE_NAME, GDELT_COLUMNS, REJECTS_TABLE)
+
+
+def run_cli(
+    description: str,
+    default_raw_dir: Path,
+    archive_pattern: str,
+    table: str,
+    columns: list[tuple[str, str]],
+    rejects_table: str,
+) -> int:
+    """Load every archive of a landing directory into a raw table and write load metrics."""
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("--raw-dir", type=Path, default=default_raw_dir)
     parser.add_argument("--database", type=Path, default=Path("data/warehouse/diplomap.duckdb"))
     parser.add_argument("--metrics", type=Path)
     parser.add_argument("--reset", action="store_true")
     args = parser.parse_args()
 
-    archives = sorted(args.raw_dir.glob("*/*.export.CSV.zip"))
+    archives = sorted(args.raw_dir.glob(f"*/{archive_pattern}"))
     if not archives:
         raise SystemExit(f"No GDELT archives found under {args.raw_dir}")
     args.database.parent.mkdir(parents=True, exist_ok=True)
@@ -188,24 +218,26 @@ def main() -> int:
 
     with duckdb.connect(str(args.database)) as connection:
         if args.reset:
-            connection.execute(f"DROP TABLE IF EXISTS {TABLE_NAME}")
-            connection.execute(f"DROP TABLE IF EXISTS {REJECTS_TABLE}")
-        create_schema(connection)
+            connection.execute(f"DROP TABLE IF EXISTS {table}")
+            connection.execute(f"DROP TABLE IF EXISTS {rejects_table}")
+        create_raw_tables(connection, table, columns, rejects_table)
         with tempfile.TemporaryDirectory(prefix="gdelt_load_") as temporary:
             file_results = []
             for archive in archives:
-                file_result = load_archive(connection, archive, Path(temporary))
+                file_result = load_csv_archive(
+                    connection, archive, Path(temporary), table, columns, rejects_table
+                )
                 file_results.append(file_result)
                 peak_rss = max(peak_rss, process.memory_info().rss)
 
-        total_rows = connection.execute(f"SELECT COUNT(*) FROM {TABLE_NAME}").fetchone()[0]
+        total_rows = connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
         reject_rows = connection.execute(
-            f"SELECT COUNT(DISTINCT (file_name, reject_line)) FROM {REJECTS_TABLE}"
+            f"SELECT COUNT(DISTINCT (file_name, reject_line)) FROM {rejects_table}"
         ).fetchone()[0]
 
     metrics = {
         "database": str(args.database),
-        "table": TABLE_NAME,
+        "table": table,
         "files_processed": len(archives),
         "rows_loaded": total_rows,
         "unreadable_rows": reject_rows,
@@ -218,6 +250,10 @@ def main() -> int:
         json.dump(metrics, stream, indent=2)
     print(json.dumps(metrics, indent=2))
     return 0
+
+
+def main() -> int:
+    return run_cli(__doc__, Path("data/raw_landing/gdelt"), "*.export.CSV.zip", TABLE_NAME, GDELT_COLUMNS, REJECTS_TABLE)
 
 
 if __name__ == "__main__":
