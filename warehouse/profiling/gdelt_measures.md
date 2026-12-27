@@ -14,7 +14,7 @@ Numbers: `stg_gdelt_event` on the spike week (17–23 Dec 2024, 68,987 events af
 | `avg_tone` (AvgTone) | Tone of the article(s) that reported the event when GDELT first saw it, from −100 to +100, in practice −11 to +8 (1st–99th percentile), median −2.1 | The tone of the relationship, or of all later coverage. The codebook marks it a legacy field computed on the first 15-minute batch only | 99.2 % of URLs carry one single tone across all their events: tone belongs to the article, not to the event |
 | `goldstein_scale` | Theoretical impact of the **event type** on a country's stability, from −10 to +10, fixed per CAMEO code | The severity of this specific event: a small protest and a massive one get the same score | 204 CAMEO codes, 42 distinct values, exactly one value per code |
 | `quad_class` / cooperative share | Four classes: 1 verbal cooperation, 2 material cooperation, 3 verbal conflict, 4 material conflict; cooperative = 1 or 2 | A judgement on the relationship; it follows from the CAMEO code | 63.5 % / 10.6 % / 11.0 % / 14.9 %: 74 % of events are cooperative |
-| `num_mentions` | Mentions of the event in its first 15-minute batch | Its total coverage or importance | Median 4; used only as the noise filter (R3) |
+| `num_mentions` | Mentions of the event in its first 15-minute batch | Its total coverage or importance | Median 4; read by no rule since R3 was removed |
 
 ## What it means for the KPIs
 

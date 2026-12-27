@@ -1,31 +1,33 @@
 # GDELT rules dossier (P2-02, C-06)
 
-The five rules below are accepted and implemented in `warehouse/staging/build_stg_gdelt_event.sql` (`stg_gdelt_raw` → `stg_gdelt_event`,
+The four rules below (R1, R2, R4, R5) are implemented in `warehouse/staging/build_stg_gdelt_event.sql` (`stg_gdelt_raw` → `stg_gdelt_event`,
 tested in `warehouse/tests/test_staging_gdelt.py` and `warehouse/tests/test_gdelt_regression.py`). R1–R4 were accepted
-at C-06; on the spike week (17–23 Dec 2024) they take **813,679 raw events to 68,987 usable state-pair events (8.5 %)**.
-R5 was added after an audit of what R1–R4 let through (December 2026). Each rule gives its options, the number that
-decided it, and its effect on volume.
+at C-06. R5 was added after an audit of what they let through (December 2026), and R3 was removed at the same time
+(see R3 below). Each rule gives its options, the number that decided it, and its effect on volume.
 
-R1–R4 numbers come from `gdelt_profiling.ipynb` (section in brackets), run on `stg_gdelt_raw` loaded with
-`warehouse/staging/load_gdelt_raw.py`. R5 numbers come from the full GDELT exports of **10 Feb 2025** (96 files), run
-through the same loader and staging SQL; they are not in the notebook yet. 10 Feb 2025 is the first day of Narendra
-Modi's visit to France, used as a known visitor–host pair (FRA–IND). Visit windows are ±15 days around January–June 2025 visits (checks on `fact_visit` in `schema.sql`), so
+The option tables of R1, R2 and R4 come from `gdelt_profiling.ipynb` (section in brackets), run on the spike week
+(17–23 Dec 2024) loaded into `stg_gdelt_raw` with `warehouse/staging/load_gdelt_raw.py`. The funnel and the R5 numbers
+come from the full GDELT exports of **10 Feb 2025** (96 files), run through the same loader and staging SQL; they are
+not in the notebook yet. 10 Feb 2025 is the first day of Narendra Modi's visit to France, used as a known visitor–host
+pair (FRA–IND). Visit windows are ±15 days around January–June 2025 visits (checks on `fact_visit` in `schema.sql`), so
 the study period is 17/12/2024–15/07/2025.
 
-## Funnel of the accepted rules
+## Funnel of the rules
+
+Rules in the order the staging SQL applies them. On 10 Feb 2025 they take **118,328 raw events to 11,027 usable
+state-pair events (9.3 %)**.
 
 | Step | Rule | Events left | Kept from previous step |
 | --- | --- | ---: | ---: |
-| 0 | Raw week | 813,679 | |
-| 1 | R1: two different state actors | 140,292 | 17.2 % |
-| 2 | R2: event dated inside the study period | 136,932 | 97.6 % |
-| 2 | R2: reported within 30 days of the event | 136,932 | 100 % |
-| 3 | R3: `NumMentions >= 2` | 104,975 | 76.7 % |
-| 4 | R4: one row per (day, pair, CAMEO code, article) | 68,987 | 65.7 % |
-| 5 | R5: no actor identified as non-state | not measured on the spike week | 86.7 % on 10 Feb 2025 |
+| 0 | Raw day (10 Feb 2025) | 118,328 | |
+| 1 | R1: two different state actors | 21,887 | 18.5 % |
+| 2 | R2: event dated inside the study period | 21,654 | 98.9 % |
+| 2 | R2: reported within 30 days of the event | 21,654 | 100 % |
+| 3 | R5: no actor identified as non-state | 19,181 | 88.6 % |
+| 4 | R4: one row per (day, pair, CAMEO code, article) | 11,027 | 57.5 % |
 
-On the spike week the 30-day limit removes nothing once the period bound applies: every event reported more than 30
-days late is also dated before 17/12/2024. It matters for the full period, at the end of the last windows.
+On the spike week as on 10 Feb 2025, the 30-day limit removes nothing once the period bound applies: every event
+reported more than 30 days late is also dated before 17/12/2024. It matters for the full period, at the end of the last windows.
 
 The last filter, keeping only visitor–host pairs of `fact_visit`, belongs to C-02 and P4 (`v_visit_event`), not to this dossier.
 
@@ -74,25 +76,19 @@ No fallback on the actor's geography for now.**
 - Events dated outside 17/12/2024–15/07/2025 are filtered in staging rather than quarantined, since the extension makes
   them expected. The `fact_gdelt_event` contract still says quarantine: contract change to propose to P4.
 
-## R3 — Noise filters
+## R3 — Removed
 
-**Accepted: `NumMentions >= 2`. Keep `IsRootEvent = 1` as a sensitivity variant for P2-04, not as the rule.**
+**R3 (`NumMentions >= 2`), accepted at C-06, was removed in December 2026. No rule reads `NumMentions` any more;
+`num_mentions` stays in `stg_gdelt_event` and `fact_gdelt_event` as a measure. The numbering of R4 and R5 is kept.**
 
-| Filter on state pairs | Events kept | Share | Avg tone | Avg Goldstein | Cooperative | Source |
-| --- | ---: | ---: | ---: | ---: | ---: | --- |
-| none | 140,292 | 100 % | −1.94 | 0.81 | 74.2 % | [9] |
-| **`NumMentions >= 2`** | **107,493** | **76.6 %** | −1.87 | 0.90 | 74.7 % | [9] |
-| `NumMentions >= 3` | 58,706 | 41.8 % | −1.79 | 0.86 | 74.2 % | [9] |
-| `IsRootEvent = 1` | 75,157 | 53.6 % | −1.46 | 0.91 | 75.4 % | [9] |
-| root and `NumMentions >= 2` | 60,414 | 43.1 % | −1.42 | 0.96 | 75.5 % | [9] |
-| `NumSources >= 2` | 3,579 | 2.6 % | −2.93 | 0.31 | 68.8 % | [9] |
-
-- **Mentions ≥ 2** removes events seen once in a single article, the most likely misreads, and moves the KPI inputs the
-  least (tone +0.07). Median `NumMentions` is 4 [5].
-- **Root events** halve the volume and shift tone by +0.48: lead paragraphs are more positive, so the filter changes what
-  the KPI measures, not only the noise. Visit windows are small (one pair, ±15 days), so volume matters.
-- **`NumSources`** is unusable: its 90th percentile is 1 [5]. Keeping ≥ 2 leaves 2.6 % of events.
-- P2-04 measures the effect of the chosen filter on the KPIs of a sample of visits, once visits exist.
+- **What `NumMentions` counts:** only the mentions of the event in the 15-minute file where GDELT first saw it, not its
+  later coverage. The threshold therefore dropped events that were simply first seen in one article.
+- **The dropped events were not noisier.** On hand-labelled events of 4 days (23 Jan, 10 Feb, 24 Feb, 26 May 2025),
+  judged on their article URL and actors, 48 % of 50 events dropped by R3 were relevant against 37 % of 161 kept events;
+  on France–host pairs, 72 % of 39 against 60 % of 134.
+- **Effect on volume:** +35 % of events on those 4 days (41,498 → 56,091); on 10 Feb 2025, 9,201 → 11,027 (+19.8 %).
+- **Root events:** `is_root_event` stays in `stg_gdelt_event` for the P2-04 sensitivity variant (`IsRootEvent = 1` halves
+  the volume and shifts tone by +0.48 on the spike week [9]).
 
 ## R4 — Deduplication
 
@@ -133,19 +129,19 @@ events then count as relations between the two states.
 
 State types (`GOV`, `MIL`, `LEG`, `JUD`, `COP`, `SPY`) and the modifiers `MOD`/`RAD` are kept.
 
-| Effect on 10 Feb 2025 (R5 on top of R1–R4) | Before | After |
+| Effect on 10 Feb 2025 (R5 on top of R1, R2, R4) | Before | After |
 | --- | ---: | ---: |
-| Events | 10,605 | 9,197 (−13.3 %) |
-| Mean tone | −1.79 | −1.63 |
-| Cooperative share | 77.2 % | 77.5 % |
-| FRA–IND (day of the visit) | 25 | 24 |
-| ISR–PSE | 835 | 496 |
+| Events | 12,585 | 11,020 (−12.4 %) |
+| Mean tone | −1.87 | −1.73 |
+| Cooperative share | 77.3 % | 77.5 % |
+| FRA–IND (day of the visit) | 31 | 30 |
+| ISR–PSE | 1,104 | 699 |
 
-- **Most dropped types:** `REB` 376, `MED` 282, `MNC` 186, `ELI` 145, `CVL` 114 actor slots. `GOV` also appears among
-  dropped events (323 slots): a government facing a non-state actor of another country.
-- **Untyped actors stay** (73.5 % of R1–R4 events have no type on either side): nothing says they are not the state.
+- **Most dropped types:** `REB` 433, `MED` 314, `MNC` 202, `ELI` 159, `CVL` 119 actor slots. `GOV` also appears among
+  dropped events (359 slots): a government facing a non-state actor of another country.
+- **Untyped actors stay** (75.1 % of R1, R2, R4 events have no type on either side): nothing says they are not the state.
 - **Before R4:** a non-state row reported first in the same article would otherwise make the state row a copy and drop
-  it. Applied in this order, the staging SQL keeps 9,201 events on 10 Feb 2025 (four more than R5 run after R4).
+  it. Applied in this order, the staging SQL keeps 11,027 events on 10 Feb 2025 (seven more than R5 run after R4).
 - **De facto governments typed as armed groups are dropped:** GDELT codes the Taliban `AFGINSTAL` (type `INS`), so
   R5 drops meetings with the de facto government of Afghanistan (for example a Norwegian diplomat meeting Taliban
   officials).
@@ -164,7 +160,7 @@ their columns explicitly and do not carry them.
 
 - [x] R1: state pairs only, region codes and IGOs out, no geo fallback until the P3-07 check
 - [x] R2: `Day` as reference date inside the study period, 30-day reporting limit
-- [x] R3: `NumMentions >= 2`; `is_root_event` kept in `stg_gdelt_event` for the P2-04 sensitivity variant
+- [x] R3 removed: `NumMentions` only covers the first 15 minutes; `is_root_event` kept in `stg_gdelt_event` for the P2-04 sensitivity variant
 - [x] R4: dedup key (day, directed pair, `EventCode`, URL), first reported kept
 - [x] R5: no actor typed non-state, applied before R4
 - [x] Context columns kept in `stg_gdelt_event`
