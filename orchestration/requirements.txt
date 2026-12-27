@@ -8,3 +8,4 @@ pandas
 psutil
 PyYAML
 requests
+trafilatura
