@@ -1,0 +1,40 @@
+policy_version: 1
+
+labels:
+  relevant: Article contains substantive information about diplomatic or official political relations between the two countries in the GDELT event.
+  not_relevant: Article does not substantively concern relations between the two countries, even if it mentions a country, city, team, person, or shared event.
+  uncertain: Available evidence is insufficient to decide relevance reliably.
+
+positive_examples:
+  - Official bilateral visits, negotiations, agreements, or joint statements.
+  - Diplomatic disputes, sanctions, or official government responses between the country pair.
+
+negative_examples:
+  - Sports matches, fashion, entertainment, or personal stories that only mention a country or city.
+  - Domestic news with no substantive bilateral dimension.
+
+routing:
+  num_sources_gte_2:
+    label: uncertain
+    fetch_article: false
+    reason: Multiple sources are counted, but their individual URLs are not available for review.
+  num_sources_eq_1:
+    label: classify_article
+    fetch_article: true
+  num_sources_missing_or_other:
+    label: uncertain
+    fetch_article: false
+    reason: Source count is not exactly one or two or more.
+
+article_review:
+  input: Article title and extracted main text, plus the GDELT country pair and event date.
+  inaccessible_or_empty_article: uncertain
+  invalid_model_output: uncertain
+  preserve_event: true
+  discard_event_automatically: false
+
+pilot_seed:
+  source: DB/LLM_test.txt
+  labels_are_manual: true
+  source_count_verified: false
+  use_as_blind_test_set: false
