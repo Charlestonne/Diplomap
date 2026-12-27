@@ -118,11 +118,11 @@ def populate(connection: duckdb.DuckDBPyConnection, events: list[dict] | None = 
 
     for event in events:
         connection.execute(
-            "INSERT INTO fact_gdelt_event VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO fact_gdelt_event VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, sqrt(?))",
             [event["gdelt_event_id"], event["event_date_key"],
              countries[event["actor1_country"]["iso3_code"]][0], countries[event["actor2_country"]["iso3_code"]][0],
              event_types[event["cameo_code"]], event["source_url"], event["goldstein_scale"], event["avg_tone"],
-             event["num_mentions"]],
+             event["num_mentions"], event.get("media_count", 1), event.get("media_count", 1)],
         )
     build_views(connection)
 

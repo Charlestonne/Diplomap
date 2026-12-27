@@ -79,7 +79,7 @@ VALID_VISIT = (
     "FALSE, FALSE, TRUE, 100, 200, DATE '2025-02-23', DATE '2025-03-09', DATE '2025-03-13', DATE '2025-03-27')"
 )
 VALID_EVENT = (
-    "INSERT INTO fact_gdelt_event VALUES (1001, DATE '2025-03-11', 1, 2, 1, 'http://example.org/a', 3.5, -1.2, 10)"
+    "INSERT INTO fact_gdelt_event VALUES (1001, DATE '2025-03-11', 1, 2, 1, 'http://example.org/a', 3.5, -1.2, 10, 4, 2.0)"
 )
 
 
@@ -202,7 +202,9 @@ BAD_ROWS = {
     "event_duplicate_id": VALID_EVENT,
     "event_goldstein_above_10": VALID_EVENT.replace("VALUES (1001", "VALUES (1002").replace("3.5", "11"),
     "event_tone_below_minus_100": VALID_EVENT.replace("VALUES (1001", "VALUES (1002").replace("-1.2", "-101"),
-    "event_negative_mentions": VALID_EVENT.replace("VALUES (1001", "VALUES (1002").replace(", 10)", ", -1)"),
+    "event_negative_mentions": VALID_EVENT.replace("VALUES (1001", "VALUES (1002").replace("-1.2, 10,", "-1.2, -1,"),
+    "event_no_outlet": VALID_EVENT.replace("VALUES (1001", "VALUES (1002").replace(", 4, 2.0)", ", 0, 2.0)"),
+    "event_weight_zero": VALID_EVENT.replace("VALUES (1001", "VALUES (1002").replace(", 4, 2.0)", ", 4, 0.0)"),
     "event_same_actor_countries": VALID_EVENT.replace("VALUES (1001", "VALUES (1002").replace("1, 2, 1,", "1, 1, 1,"),
     "event_unknown_event_type": VALID_EVENT.replace("VALUES (1001", "VALUES (1002").replace("1, 2, 1,", "1, 2, 99,"),
     "event_date_outside_calendar": VALID_EVENT.replace("VALUES (1001", "VALUES (1002").replace("2025-03-11", "2026-03-11"),

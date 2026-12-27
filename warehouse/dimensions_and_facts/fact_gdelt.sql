@@ -1,5 +1,5 @@
--- stg_gdelt_event + conformed dimensions -> candidate rows for fact_gdelt_event.
--- Missing dimension keys remain NULL so the quality gate can quarantine them
+-- stg_gdelt_event + stg_gdelt_mention + conformed dimensions -> candidate rows for fact_gdelt_event.
+-- Missing dimension keys and events without any mention remain NULL so the quality gate can quarantine them
 -- with an explicit reason instead of silently dropping the event.
 
 CREATE OR REPLACE TABLE stg_fact_gdelt AS
@@ -12,8 +12,19 @@ SELECT e.gdelt_event_id,
        e.source_url,
        e.goldstein_scale,
        e.avg_tone,
-       e.num_mentions
+       e.num_mentions,
+       m.media_count,
+       -- Square root: an event covered by more outlets weighs more, but less than in proportion,
+       -- so that a few heavily covered events do not carry a whole visit window on their own.
+       sqrt(m.media_count)                               AS weight
 FROM stg_gdelt_event e
+LEFT JOIN (
+    -- Distinct outlets that mentioned the event within 30 days (stg_gdelt_mention is already bounded).
+    SELECT gdelt_event_id, count(DISTINCT source_name) AS media_count
+    FROM stg_gdelt_mention
+    GROUP BY gdelt_event_id
+) m
+       ON m.gdelt_event_id = e.gdelt_event_id
 LEFT JOIN dim_date d
        ON d.date_key = e.event_date
 LEFT JOIN dim_country c1
