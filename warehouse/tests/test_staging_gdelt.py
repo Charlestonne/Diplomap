@@ -37,7 +37,7 @@ CASES = {
     5: dict(Day=20241216, DATEADDED=20241216120000),       # R2 before the period
     6: dict(Day=20250716, DATEADDED=20250716120000),       # R2 after the period
     7: dict(DATEADDED=20250210120000),                     # R2 reported 31 days late
-    8: dict(NumMentions=1),                                # R3 single mention
+    8: dict(NumMentions=1, SOURCEURL="http://g"),          # kept: a single mention is not a reason to drop
     9: dict(DATEADDED=20250110121500),                     # R4 same action, pair, article, reported later
     10: dict(Actor1CountryCode="DEU", Actor2CountryCode="FRA"),  # kept: other direction
     11: dict(SOURCEURL="http://b"),                        # kept: other article
@@ -69,7 +69,7 @@ def test_rules_keep_and_drop_the_right_events():
 
     kept = [r[0] for r in connection.execute(
         "SELECT gdelt_event_id FROM stg_gdelt_event ORDER BY 1").fetchall()]
-    assert kept == [1, 10, 11, 12]
+    assert kept == [1, 8, 10, 11, 12]
 
 
 def test_context_columns_are_carried_through():

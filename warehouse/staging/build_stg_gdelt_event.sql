@@ -1,4 +1,5 @@
--- stg_gdelt_raw -> stg_gdelt_event: the four GDELT rules accepted at C-06 (R1-R4), then R5 (non-state actors).
+-- stg_gdelt_raw -> stg_gdelt_event: the GDELT rules R1, R2 and R4 accepted at C-06, then R5 (non-state actors).
+-- R3 (NumMentions >= 2) was removed: NumMentions only counts the first 15 minutes of coverage.
 -- Options, numbers and effect on volume: warehouse/profiling/gdelt_rules.md.
 -- The context columns at the end of the SELECT change no row: they feed the stricter variants under study
 
@@ -25,8 +26,6 @@ kept AS (
       -- R2: reference date = Day; inside the study period (visit windows, ±15 days around Jan-Jun 2025);
       AND event_date BETWEEN DATE '2024-12-17' AND DATE '2025-07-15'
       AND date_diff('day', event_date, date_added::DATE) BETWEEN 0 AND 30 -- Only events reported after they happened are kept; the 30-day limit is arbitrary.
-      -- R3: noise filter.
-      AND NumMentions >= 2
       -- R5: no actor identified as non-state. A country code is not the state: an armed group outside the army
       -- (TURUAF) is coded TUR, Microsoft (MNCUSA) USA. Actors without any type (most events) are kept since nothing says they are not the state.
       -- Applied before R4, so that a state row is not dropped as the copy of a non-state row of the same article
