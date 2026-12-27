@@ -22,6 +22,8 @@ SELECT v.visit_key,
        e.goldstein_scale,
        e.avg_tone,
        e.num_mentions,
+       e.media_count,
+       e.weight,
        e.source_url
 FROM fact_visit v
 JOIN fact_gdelt_event e

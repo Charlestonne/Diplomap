@@ -20,7 +20,9 @@ columns:
   - {name: is_cooperative, type: BOOLEAN, nullable: false, description: True for quad classes 1 and 2.}
   - {name: goldstein_scale, type: DOUBLE, nullable: false, description: Goldstein score of the event type.}
   - {name: avg_tone, type: DOUBLE, nullable: false, description: Tone of the first article (see warehouse/profiling/gdelt_measures.md).}
-  - {name: num_mentions, type: INTEGER, nullable: false, description: NumMentions.}
+  - {name: num_mentions, type: INTEGER, nullable: false, description: NumMentions (first 15-minute file only).}
+  - {name: media_count, type: INTEGER, nullable: false, description: Distinct outlets that mentioned the event within 30 days.}
+  - {name: weight, type: DOUBLE, nullable: false, description: Square root of media_count; weight of the event in the weighted KPIs of v_kpi_visit.}
   - {name: source_url, type: VARCHAR, nullable: true, description: URL of the first article.}
 business_rules:
   - "C-02, pair: the event links the visitor and host countries of the visit, in either direction."
