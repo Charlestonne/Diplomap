@@ -103,7 +103,15 @@ HIDDEN_OR_RENAMED = {
         "media_count": "hidden: input of the weighted KPIs, not served yet",
         "weight": "hidden: input of the weighted KPIs, not served yet",
     },
-    "v_kpi_visit": {},
+    "v_kpi_visit": {
+        column: "hidden: weighted KPIs, not served until the team decides to show them"
+        for column in (
+            "coop_share_w_pre", "coop_share_w_post", "delta_coop_share_w",
+            "tone_w_pre", "tone_w_post", "delta_tone_w",
+            "goldstein_w_pre", "goldstein_w_post", "delta_goldstein_w",
+            "n_eff_pre", "n_eff_post", "top3_share_pre", "top3_share_post",
+        )
+    },
 }
 # Model fields that are not a column of the view, with the column they replace.
 MODEL_ONLY = {

@@ -61,6 +61,10 @@ INSERT INTO fact_gdelt_event VALUES
 
 # visit, n_pre, n_post, coop_pre, coop_post, d_coop, tone_pre, tone_post, d_tone,
 # goldstein_pre, goldstein_post, d_goldstein, is_low_volume, has_overlap
+UNWEIGHTED_KPI = (
+    "visit_key, n_events_pre, n_events_post, coop_share_pre, coop_share_post, delta_coop_share, "
+    "tone_pre, tone_post, delta_tone, goldstein_pre, goldstein_post, delta_goldstein, is_low_volume, has_overlap"
+)
 EXPECTED_KPI = [(1, 2, 1, 0.5, 1.0, 0.5, -1.0, 1.0, 2.0, -2.0, 3.0, 5.0, True, False)]
 
 
@@ -81,10 +85,10 @@ def test_p4_steps_chain_from_staging_to_kpi_and_can_rerun():
         "SELECT visit_key, leader_key, matched_in_gdelt FROM fact_visit").fetchall() == [(1, 1, True)]
     assert connection.execute(
         "SELECT rule_id FROM quality_quarantine").fetchall() == [("visit_01_leader_unknown",)]
-    assert connection.execute("SELECT * FROM v_kpi_visit").fetchall() == EXPECTED_KPI
+    assert connection.execute(f"SELECT {UNWEIGHTED_KPI} FROM v_kpi_visit").fetchall() == EXPECTED_KPI
 
     run_p4(connection)   # Airflow retry
-    assert connection.execute("SELECT * FROM v_kpi_visit").fetchall() == EXPECTED_KPI
+    assert connection.execute(f"SELECT {UNWEIGHTED_KPI} FROM v_kpi_visit").fetchall() == EXPECTED_KPI
     assert connection.execute(
         "SELECT run_id, rule_id FROM quality_quarantine ORDER BY run_id").fetchall() == [
         (1, "visit_01_leader_unknown"), (2, "visit_01_leader_unknown")]
