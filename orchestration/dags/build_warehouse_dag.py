@@ -119,6 +119,17 @@ with DAG(
         # stg_gdelt_event is cleaned
 
     @task(pool="duckdb_writer")
+    def build_gdelt_mention_staging() -> None:
+        """Build stg_gdelt_mention after the gate, so that mentions of quarantined events are left out."""
+        from pathlib import Path
+
+        import duckdb
+
+        mention_sql = Path("/opt/diplomap/warehouse/staging/build_stg_gdelt_mention.sql")
+        with duckdb.connect(BUILD) as connection:
+            connection.execute(mention_sql.read_text(encoding="utf-8"))
+
+    @task(pool="duckdb_writer")
     def load_production_warehouse() -> dict:
         from warehouse.production_loader import load_production
 
@@ -291,6 +302,7 @@ with DAG(
     country_reference = load_country_reference_task()
     gdelt_staging = build_gdelt_staging()
     gdelt_quality_gate = run_gdelt_quality_gate()
+    gdelt_mention_staging = build_gdelt_mention_staging()
     production = load_production_warehouse()
     gdelt_fact = load_gdelt_fact()
     serving_views = build_serving_views()
@@ -301,6 +313,6 @@ with DAG(
     # Existing GDELT path, on the build file
     start >> build_start >> [staging_collection, country_reference]
     staging_collection >> gdelt_staging
-    gdelt_staging >> gdelt_quality_gate
-    [country_reference, gdelt_quality_gate] >> production
+    gdelt_staging >> gdelt_quality_gate >> gdelt_mention_staging
+    [country_reference, gdelt_mention_staging] >> production
     production >> gdelt_fact >> serving_views >> production_validation >> graph >> published >> finish
