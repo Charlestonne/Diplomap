@@ -67,9 +67,9 @@ services:
       - -c
       - |
         set -euo pipefail
-        mkdir -p /data/raw_landing/gdelt /data/raw_landing/wikipedia /data/raw_landing/wikidata \
+        mkdir -p /data/raw_landing/gdelt /data/raw_landing/gdelt_mentions /data/raw_landing/wikipedia /data/raw_landing/wikidata \
                  /data/staging /data/warehouse /data/quarantine
-        for d in /data /data/raw_landing /data/raw_landing/gdelt /data/raw_landing/wikipedia \
+        for d in /data /data/raw_landing /data/raw_landing/gdelt /data/raw_landing/gdelt_mentions /data/raw_landing/wikipedia \
                  /data/raw_landing/wikidata /data/staging /data/warehouse /data/quarantine; do
           chown "$${AIRFLOW_UID}:0" "$$d"
           chmod 0775 "$$d"

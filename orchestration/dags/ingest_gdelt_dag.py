@@ -1,10 +1,42 @@
-"""Download a GDELT analysis period and load its archives into raw staging."""
+"""Download a GDELT analysis period and load its archives into raw staging.
+
+Event exports and mentions files are downloaded over the same days: the end date already includes the 30-day
+reporting allowance, which also bounds the mentions kept for an event.
+"""
 
 from airflow.providers.standard.operators.empty import EmptyOperator
 from airflow.sdk import DAG, Param, task
 from pendulum import datetime
 
 from assets import gdelt_landing
+
+
+def download_checked(kind: str, output_dir: str, start_date: str, end_date: str) -> None:
+    """Download one kind of GDELT file and fail on a missing day or a corrupt archive."""
+    from datetime import date
+    from pathlib import Path
+
+    from ingestion.gdelt_events.downloader import (
+        download_range,
+        iter_days,
+        write_manifest,
+    )
+
+    directory = Path(output_dir)
+    first_day = date.fromisoformat(start_date)
+    last_day = date.fromisoformat(end_date)
+    expected_days = {day.isoformat() for day in iter_days(first_day, last_day)}
+    rows = download_range(directory, first_day, last_day, overwrite=False, kind=kind)
+    write_manifest(directory, rows, kind)
+    if not rows:
+        raise RuntimeError(f"No GDELT {kind} file was found for {first_day}..{last_day}")
+    downloaded_days = {str(row["date_utc"]) for row in rows}
+    missing_days = sorted(expected_days - downloaded_days)
+    if missing_days:
+        raise RuntimeError(f"No GDELT {kind} files found for UTC dates: {missing_days}")
+    failures = [row for row in rows if not row["integrity_ok"]]
+    if failures:
+        raise RuntimeError(f"{len(failures)} GDELT {kind} archive(s) failed integrity checks")
 
 
 with DAG(
@@ -32,30 +64,11 @@ with DAG(
 
     @task
     def download_gdelt_range(start_date: str, end_date: str) -> None:
-        from datetime import date
-        from pathlib import Path
+        download_checked("export", "/data/raw_landing/gdelt", start_date, end_date)
 
-        from ingestion.gdelt_events.downloader import (
-            download_range,
-            iter_days,
-            write_manifest,
-        )
-
-        output_dir = Path("/data/raw_landing/gdelt")
-        first_day = date.fromisoformat(start_date)
-        last_day = date.fromisoformat(end_date)
-        expected_days = {day.isoformat() for day in iter_days(first_day, last_day)}
-        rows = download_range(output_dir, first_day, last_day, overwrite=False)
-        write_manifest(output_dir, rows)
-        if not rows:
-            raise RuntimeError(f"No GDELT export was found for {first_day}..{last_day}")
-        downloaded_days = {str(row["date_utc"]) for row in rows}
-        missing_days = sorted(expected_days - downloaded_days)
-        if missing_days:
-            raise RuntimeError(f"No GDELT exports found for UTC dates: {missing_days}")
-        failures = [row for row in rows if not row["integrity_ok"]]
-        if failures:
-            raise RuntimeError(f"{len(failures)} GDELT archive(s) failed integrity checks")
+    @task
+    def download_gdelt_mentions_range(start_date: str, end_date: str) -> None:
+        download_checked("mentions", "/data/raw_landing/gdelt_mentions", start_date, end_date)
 
     @task(outlets=[gdelt_landing], pool="duckdb_writer")
     def load_gdelt_raw(start_date: str, end_date: str) -> None:
@@ -92,3 +105,4 @@ with DAG(
     start >> download_gdelt_range(
         "{{ params.start_date }}", "{{ params.end_date }}"
     ) >> load_gdelt_raw("{{ params.start_date }}", "{{ params.end_date }}") >> finish
+    start >> download_gdelt_mentions_range("{{ params.start_date }}", "{{ params.end_date }}") >> finish
