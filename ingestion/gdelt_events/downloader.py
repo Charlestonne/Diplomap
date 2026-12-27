@@ -1,4 +1,4 @@
-"""Download GDELT event exports for an inclusive UTC date range."""
+"""Download GDELT event exports or mentions files for an inclusive UTC date range."""
 
 from __future__ import annotations
 
@@ -21,6 +21,16 @@ DEFAULT_START_DATE = date(2024, 12, 17)
 DEFAULT_END_DATE = date(2025, 3, 14)
 DOWNLOAD_RETRIES = 3
 RETRY_DELAY_SECONDS = 2
+# GDELT 2.0 publishes both kinds every 15 minutes under the same timestamp.
+# Mentions list every article that mentions an event, linked by GlobalEventID.
+FILE_SUFFIXES = {
+    "export": ".export.CSV.zip",
+    "mentions": ".mentions.CSV.zip",
+}
+DEFAULT_OUTPUT_DIRS = {
+    "export": Path("data/raw_landing/gdelt"),
+    "mentions": Path("data/raw_landing/gdelt_mentions"),
+}
 
 
 def parse_timestamp(value: str) -> datetime:
@@ -56,7 +66,9 @@ def download(url: str, destination: Path) -> int:
                     if not chunk:
                         break
                     stream.write(chunk)
-        temporary.replace(destination) # Atomically move the temporary file to the final destination
+        temporary.replace(
+            destination
+        )  # Atomically move the temporary file to the final destination
     finally:
         if temporary.exists():
             temporary.unlink()
@@ -89,16 +101,28 @@ def validate_zip(path: Path) -> None:
             raise ValueError(f"Unexpected archive members in {path.name}")
 
 
-def fetch_masterfilelist(start_day: date, end_day: date) -> list[dict[str, object]]:
-    """Read the official catalog and select event exports in an inclusive date range."""
+def file_suffix(kind: str) -> str:
+    """Return the archive suffix of a GDELT file kind, rejecting unknown kinds."""
+    if kind not in FILE_SUFFIXES:
+        raise ValueError(f"Unknown GDELT file kind: {kind!r}")
+    return FILE_SUFFIXES[kind]
+
+
+def fetch_masterfilelist(
+    start_day: date,
+    end_day: date,
+    kind: str = "export",
+) -> list[dict[str, object]]:
+    """Read the official catalog and select files of one kind in an inclusive date range."""
     if end_day < start_day:
         raise ValueError("end_day must be on or after start_day")
+    suffix = file_suffix(kind)
 
     entries: list[dict[str, object]] = []
     with urllib.request.urlopen(MASTERFILELIST_URL, timeout=120) as response:
         for raw_line in response:
             parts = raw_line.decode("utf-8").strip().split()
-            if len(parts) != 3 or ".export.CSV.zip" not in parts[2]:
+            if len(parts) != 3 or not parts[2].endswith(suffix):
                 continue
             timestamp = parts[2].rsplit("/", 1)[-1].split(".")[0]
             export_time = parse_timestamp(timestamp)
@@ -119,20 +143,22 @@ def download_range(
     start_day: date,
     end_day: date,
     overwrite: bool,
+    kind: str = "export",
 ) -> list[dict[str, object]]:
-    """Download all catalogued exports in an inclusive UTC date range."""
+    """Download all catalogued files of one kind in an inclusive UTC date range."""
     if end_day < start_day:
         raise ValueError("end_day must be on or after start_day")
+    suffix = file_suffix(kind)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     rows: list[dict[str, object]] = []
-    entries = fetch_masterfilelist(start_day, end_day)
+    entries = fetch_masterfilelist(start_day, end_day, kind)
     for entry in entries:
         timestamp = str(entry["timestamp_utc"])
         current_day = parse_timestamp(timestamp).date()
         day_dir = output_dir / current_day.isoformat()
         day_dir.mkdir(parents=True, exist_ok=True)
-        destination = day_dir / f"{timestamp}.export.CSV.zip"
+        destination = day_dir / f"{timestamp}{suffix}"
         row: dict[str, object] = {
             "date_utc": current_day.isoformat(),
             "timestamp_utc": timestamp,
@@ -187,7 +213,11 @@ def download_range(
     return rows
 
 
-def write_manifest(output_dir: Path, rows: list[dict[str, object]]) -> None:
+def write_manifest(
+    output_dir: Path,
+    rows: list[dict[str, object]],
+    kind: str = "export",
+) -> None:
     """Write file-level and daily summary manifests."""
     with (output_dir / "manifest.json").open("w", encoding="utf-8") as stream:
         json.dump(rows, stream, indent=2)
@@ -235,6 +265,7 @@ def write_manifest(output_dir: Path, rows: list[dict[str, object]]) -> None:
             {
                 "source": "GDELT masterfilelist",
                 "masterfilelist_url": MASTERFILELIST_URL,
+                "file_kind": kind,
                 "start_date_utc": dates[0] if dates else None,
                 "end_date_utc": dates[-1] if dates else None,
                 "expected_file_count": len(rows),
@@ -253,7 +284,13 @@ def write_manifest(output_dir: Path, rows: list[dict[str, object]]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output-dir", type=Path, default=Path("data/raw_landing/gdelt"))
+    parser.add_argument("--kind", choices=sorted(FILE_SUFFIXES), default="export")
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help="Defaults to data/raw_landing/gdelt for exports, data/raw_landing/gdelt_mentions for mentions",
+    )
     parser.add_argument("--start-date", type=date.fromisoformat, default=DEFAULT_START_DATE)
     parser.add_argument("--end-date", type=date.fromisoformat, default=DEFAULT_END_DATE)
     parser.add_argument("--overwrite", action="store_true")
@@ -261,9 +298,10 @@ def main() -> int:
 
     if args.end_date < args.start_date:
         parser.error("--end-date must be on or after --start-date")
-    print(f"Downloading catalogued UTC days: {args.start_date} to {args.end_date}")
-    rows = download_range(args.output_dir, args.start_date, args.end_date, args.overwrite)
-    write_manifest(args.output_dir, rows)
+    output_dir = args.output_dir or DEFAULT_OUTPUT_DIRS[args.kind]
+    print(f"Downloading catalogued {args.kind} files, UTC days: {args.start_date} to {args.end_date}")
+    rows = download_range(output_dir, args.start_date, args.end_date, args.overwrite, args.kind)
+    write_manifest(output_dir, rows, args.kind)
     failures = sum(not row["integrity_ok"] for row in rows)
     print(f"Files expected: {len(rows)}; integrity failures: {failures}")
     return 1 if failures else 0

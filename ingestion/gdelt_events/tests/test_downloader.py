@@ -74,3 +74,78 @@ def test_fetch_masterfilelist_selects_all_days_inclusively(
         "20241231000000",
         "20250101234500",
     ]
+
+
+CATALOG_BOTH_KINDS = "\n".join(
+    [
+        "100 hash https://example.test/20250101000000.export.CSV.zip",
+        "120 hash https://example.test/20250101000000.mentions.CSV.zip",
+        "6500 hash https://example.test/20250101000000.gkg.csv.zip",
+        "100 hash https://example.test/20250101001500.export.CSV.zip",
+        "120 hash https://example.test/20250101001500.mentions.CSV.zip",
+    ]
+).encode()
+
+
+@pytest.mark.parametrize(
+    ("kind", "expected_urls"),
+    [
+        ("export", ["https://example.test/20250101000000.export.CSV.zip",
+                    "https://example.test/20250101001500.export.CSV.zip"]),
+        ("mentions", ["https://example.test/20250101000000.mentions.CSV.zip",
+                      "https://example.test/20250101001500.mentions.CSV.zip"]),
+    ],
+)
+def test_fetch_masterfilelist_selects_only_the_requested_kind(
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    expected_urls: list[str],
+) -> None:
+    monkeypatch.setattr(
+        downloader.urllib.request, "urlopen", lambda url, timeout: io.BytesIO(CATALOG_BOTH_KINDS)
+    )
+
+    entries = downloader.fetch_masterfilelist(date(2025, 1, 1), date(2025, 1, 1), kind)
+
+    assert [entry["url"] for entry in entries] == expected_urls
+
+
+def test_fetch_masterfilelist_rejects_an_unknown_kind() -> None:
+    with pytest.raises(ValueError, match="Unknown GDELT file kind"):
+        downloader.fetch_masterfilelist(date(2025, 1, 1), date(2025, 1, 1), "gkg")
+
+
+def test_download_range_names_mentions_files_after_their_kind(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    content = io.BytesIO()
+    with zipfile.ZipFile(content, "w") as archive:
+        archive.writestr("20250101000000.mentions.CSV", "mention")
+    payload = content.getvalue()
+    md5 = downloader.hashlib.md5(payload).hexdigest()
+
+    def fake_fetch(start_day, end_day, kind):
+        assert kind == "mentions"
+        return [{
+            "timestamp_utc": "20250101000000",
+            "expected_size_bytes": len(payload),
+            "expected_md5": md5,
+            "url": "https://example.test/20250101000000.mentions.CSV.zip",
+        }]
+
+    def fake_download(url, destination):
+        destination.write_bytes(payload)
+        return len(payload)
+
+    monkeypatch.setattr(downloader, "fetch_masterfilelist", fake_fetch)
+    monkeypatch.setattr(downloader, "download", fake_download)
+
+    rows = downloader.download_range(tmp_path, date(2025, 1, 1), date(2025, 1, 1), False, "mentions")
+    downloader.write_manifest(tmp_path, rows, "mentions")
+
+    assert [row["file"] for row in rows] == ["2025-01-01/20250101000000.mentions.CSV.zip"]
+    assert rows[0]["status"] == "downloaded" and rows[0]["integrity_ok"]
+    metadata = downloader.json.loads((tmp_path / "manifest_metadata.json").read_text())
+    assert metadata["file_kind"] == "mentions"
+    assert metadata["verified_file_count"] == 1
