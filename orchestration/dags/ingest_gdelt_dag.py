@@ -39,6 +39,37 @@ def download_checked(kind: str, output_dir: str, start_date: str, end_date: str)
         raise RuntimeError(f"{len(failures)} GDELT {kind} archive(s) failed integrity checks")
 
 
+def load_landed(loader_module: str, raw_dir: str, archive_pattern: str, start_date: str, end_date: str) -> None:
+    """Load the landed archives of the period into the raw table of a warehouse.staging loader module."""
+    import importlib
+    import tempfile
+    from datetime import date
+    from pathlib import Path
+
+    import duckdb
+
+    from ingestion.gdelt_events.downloader import iter_days
+
+    loader = importlib.import_module(loader_module)
+    database = Path("/data/warehouse/diplomap.duckdb")
+    first_day = date.fromisoformat(start_date)
+    last_day = date.fromisoformat(end_date)
+    archives = []
+    for day in iter_days(first_day, last_day):
+        archives.extend((Path(raw_dir) / day.isoformat()).glob(archive_pattern))
+    archives.sort()
+    if not archives:
+        raise RuntimeError(f"No {archive_pattern} archives found for {first_day}..{last_day}")
+
+    database.parent.mkdir(parents=True, exist_ok=True)
+    with duckdb.connect(str(database)) as connection:
+        loader.create_schema(connection)
+        # temporary directory is used to extract the zip files, which are deleted after loading
+        with tempfile.TemporaryDirectory(prefix="gdelt_load_") as temporary:
+            for archive in archives:
+                loader.load_archive(connection, archive, Path(temporary))
+
+
 with DAG(
     dag_id="diplomap_ingest_gdelt",
     start_date=datetime(2024, 12, 17, tz="UTC"),
@@ -70,39 +101,21 @@ with DAG(
     def download_gdelt_mentions_range(start_date: str, end_date: str) -> None:
         download_checked("mentions", "/data/raw_landing/gdelt_mentions", start_date, end_date)
 
-    @task(outlets=[gdelt_landing], pool="duckdb_writer")
+    @task(pool="duckdb_writer")
     def load_gdelt_raw(start_date: str, end_date: str) -> None:
-        import tempfile
-        from datetime import date
-        from pathlib import Path
+        load_landed("warehouse.staging.load_gdelt_raw", "/data/raw_landing/gdelt", "*.export.CSV.zip",
+                    start_date, end_date)
 
-        import duckdb
+    # Emits the landing asset: the warehouse is told GDELT has landed once both events and mentions are loaded.
+    @task(outlets=[gdelt_landing], pool="duckdb_writer")
+    def load_gdelt_mention_raw(start_date: str, end_date: str) -> None:
+        load_landed("warehouse.staging.load_gdelt_mention_raw", "/data/raw_landing/gdelt_mentions",
+                    "*.mentions.CSV.zip", start_date, end_date)
 
-        from ingestion.gdelt_events.downloader import iter_days
-        from warehouse.staging import load_gdelt_raw as loader
-
-        raw_dir = Path("/data/raw_landing/gdelt")
-        database = Path("/data/warehouse/diplomap.duckdb")
-        first_day = date.fromisoformat(start_date)
-        last_day = date.fromisoformat(end_date)
-        archives = []
-        for day in iter_days(first_day, last_day):
-            day_dir = raw_dir / day.isoformat()
-            archives.extend(day_dir.glob("*.export.CSV.zip")) # Add all CSV zip files for the day
-        archives.sort()
-        if not archives:
-            raise RuntimeError(f"No GDELT archives found for {first_day}..{last_day}")
-
-        database.parent.mkdir(parents=True, exist_ok=True)
-        with duckdb.connect(str(database)) as connection:
-            loader.create_schema(connection)
-            # temporary directory is used to extract the zip files, which are deleted after loading
-            with tempfile.TemporaryDirectory(prefix="gdelt_load_") as temporary:
-                for archive in archives:
-                    loader.load_archive(connection, archive, Path(temporary))
-
+    period = ("{{ params.start_date }}", "{{ params.end_date }}")
     finish = EmptyOperator(task_id="finish")
-    start >> download_gdelt_range(
-        "{{ params.start_date }}", "{{ params.end_date }}"
-    ) >> load_gdelt_raw("{{ params.start_date }}", "{{ params.end_date }}") >> finish
-    start >> download_gdelt_mentions_range("{{ params.start_date }}", "{{ params.end_date }}") >> finish
+    exports_loaded = load_gdelt_raw(*period)
+    mentions_landed = download_gdelt_mentions_range(*period)
+    start >> download_gdelt_range(*period) >> exports_loaded
+    start >> mentions_landed
+    [exports_loaded, mentions_landed] >> load_gdelt_mention_raw(*period) >> finish
