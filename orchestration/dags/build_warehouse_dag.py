@@ -120,14 +120,20 @@ with DAG(
 
     @task(pool="duckdb_writer")
     def build_gdelt_mention_staging() -> None:
-        """Build stg_gdelt_mention after the gate, so that mentions of quarantined events are left out."""
+        """Build stg_gdelt_mention after the gate, so that mentions of quarantined events are left out, then check it."""
         from pathlib import Path
 
         import duckdb
 
+        from warehouse.quality_gate import quarantine
+
         mention_sql = Path("/opt/diplomap/warehouse/staging/build_stg_gdelt_mention.sql")
         with duckdb.connect(BUILD) as connection:
             connection.execute(mention_sql.read_text(encoding="utf-8"))
+            results = quarantine.run(connection, ["stg_gdelt_mention"])
+        missing = [result["rule_id"] for result in results if result["status"] == "table_missing"]
+        if missing:
+            raise RuntimeError(f"GDELT mention quality gate could not find required tables: {missing}")
 
     @task(pool="duckdb_writer")
     def load_production_warehouse() -> dict:
@@ -228,7 +234,7 @@ with DAG(
                     INSERT INTO fact_gdelt_event
                     SELECT gdelt_event_id, resolved_date_key, actor1_country_key,
                            actor2_country_key, event_type_key, source_url,
-                           goldstein_scale, avg_tone, num_mentions
+                           goldstein_scale, avg_tone, num_mentions, media_count, weight
                     FROM stg_fact_gdelt
                     """
                 )

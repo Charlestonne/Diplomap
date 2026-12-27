@@ -70,7 +70,17 @@ INSERT OR REPLACE INTO quality_rule VALUES
 ('gdelt_11_country_dimension_missing', 'stg_fact_gdelt', 'P2', 'Actor country is not present in dim_country',
     $$actor1_country_key IS NULL OR actor2_country_key IS NULL$$),
 ('gdelt_12_event_type_dimension_missing', 'stg_fact_gdelt', 'P2', 'CAMEO event code is not present in dim_event_type',
-    $$event_type_key IS NULL$$);
+    $$event_type_key IS NULL$$),
+('gdelt_14_media_count_missing', 'stg_fact_gdelt', 'P2', 'No outlet mentioned the event (no row in stg_gdelt_mention)',
+    $$media_count IS NULL OR media_count < 1$$),
+('gdelt_15_weight_invalid', 'stg_fact_gdelt', 'P2', 'Weight missing or not strictly positive',
+    $$weight IS NULL OR weight <= 0$$);
+
+-- GDELT mentions (P2), on stg_gdelt_mention: a mention seen before its event, or more than 30 days after it, would
+-- count coverage outside the span used for every other event.
+INSERT OR REPLACE INTO quality_rule VALUES
+('gdelt_13_mention_outside_window', 'stg_gdelt_mention', 'P2', 'Mention seen before the event day or more than 30 days after it',
+    $$days_after_event IS NULL OR days_after_event NOT BETWEEN 0 AND 30$$);
 
 -- Visits (P4), on stg_fact_visit (warehouse/dimensions_and_facts/fact_visit.sql). Mirrors the constraints of
 -- fact_visit plus the scope of the study, so that loading it never fails.
