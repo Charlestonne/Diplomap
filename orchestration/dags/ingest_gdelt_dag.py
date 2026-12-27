@@ -9,18 +9,18 @@ from assets import gdelt_landing
 
 with DAG(
     dag_id="diplomap_ingest_gdelt",
-    start_date=datetime(2024, 12, 17, tz="UTC"),
+    start_date=datetime(2024, 12, 1, tz="UTC"),
     schedule=None,
     catchup=False,
     params={
         "start_date": Param(
-            "2024-12-17",
+            "2024-12-01",
             type="string",
             format="date",
             description="First UTC export day, including the 15-day pre-analysis window",
         ),
         "end_date": Param(
-            "2025-03-14",
+            "2025-03-29",
             type="string",
             format="date",
             description="Last export day: analysis/post-window end plus the 30-day reporting allowance",

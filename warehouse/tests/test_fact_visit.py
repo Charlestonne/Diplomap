@@ -27,30 +27,32 @@ INSERT INTO dim_country (country_key, country_name, iso3_code, fips_code, cameo_
 INSERT INTO dim_date
 SELECT CAST(d AS DATE), year(d), month(d), week(d), day(d)
 FROM generate_series(DATE '2024-12-17', DATE '2025-07-15', INTERVAL 1 DAY) AS t(d);
--- Q1: President of France until 2025-03-31, then Chancellor of Germany.
+-- Q1: President of France until 2025-03-13, then Chancellor of Germany.
 INSERT INTO dim_leader VALUES
-    (10, 'Q1', 'Leader A', 'President',  1, DATE '2020-01-01', DATE '2025-03-31'),
-    (11, 'Q1', 'Leader A', 'Chancellor', 3, DATE '2025-04-01', NULL);
+    (10, 'Q1', 'Leader A', 'President',  1, DATE '2020-01-01', DATE '2025-03-13'),
+    (11, 'Q1', 'Leader A', 'Chancellor', 3, DATE '2025-03-14', NULL);
 CREATE TABLE stg_gdelt_event (event_date DATE, actor1_country_code VARCHAR, actor2_country_code VARCHAR,
                               event_code VARCHAR);
 INSERT INTO stg_gdelt_event VALUES
-    (DATE '2025-03-31', 'JPN', 'FRA', '043'),   -- matches visit 2 (reversed pair, last day)
-    (DATE '2025-04-03', 'DEU', 'JPN', '040'),   -- not a visit code
-    (DATE '2025-04-05', 'DEU', 'JPN', '042');   -- the day after visit 3
+    (DATE '2025-03-13', 'JPN', 'FRA', '043'),   -- matches visit 2 (reversed pair, last day)
+    (DATE '2025-03-14', 'DEU', 'JPN', '040'),   -- not a visit code
+    (DATE '2025-03-15', 'DEU', 'JPN', '042');   -- the day after visit 3
 CREATE TABLE stg_visit (leader_qid VARCHAR, host_country_iso3 VARCHAR, start_date DATE, end_date DATE,
                         is_multilateral BOOLEAN, is_transit BOOLEAN,
                         wiki_page_id BIGINT, wiki_revision_id BIGINT);
 INSERT INTO stg_visit VALUES
     -- valid
+    ('Q1', 'JPN', DATE '2024-12-17', DATE '2024-12-17', FALSE, FALSE, 100, 1),  -- first day of analysis period
     ('Q1', 'JPN', DATE '2025-02-10', DATE '2025-02-12', NULL, NULL, 100, 1),  -- unknown flags are accepted
-    ('Q1', 'JPN', DATE '2025-03-31', DATE '2025-04-01', FALSE, FALSE, 100, 1),  -- last day of version 10
-    ('Q1', 'JPN', DATE '2025-04-01', DATE '2025-04-04', TRUE, FALSE, 100, 2),  -- first day of version 11
+    ('Q1', 'JPN', DATE '2025-03-13', DATE '2025-03-13', FALSE, FALSE, 100, 1),  -- last day of version 10
+    ('Q1', 'JPN', DATE '2025-03-14', DATE '2025-03-14', FALSE, FALSE, 100, 1),  -- last day of analysis period
     -- one broken row per rule
     ('Q9', 'JPN', DATE '2025-02-10', DATE '2025-02-11', FALSE, FALSE, 100, 1),     -- visit_01
     ('Q1', 'XXX', DATE '2025-02-10', DATE '2025-02-11', FALSE, FALSE, 100, 1),     -- visit_02
     ('Q1', 'FRA', DATE '2025-02-10', DATE '2025-02-11', FALSE, FALSE, 100, 1),     -- visit_03
     ('Q1', 'DEU', DATE '2025-02-12', DATE '2025-02-10', FALSE, FALSE, 100, 1),     -- visit_04
-    ('Q1', 'JPN', DATE '2025-06-29', DATE '2025-07-20', FALSE, FALSE, 100, 1),     -- visit_05
+    ('Q1', 'JPN', DATE '2025-03-15', DATE '2025-03-15', FALSE, FALSE, 100, 1),     -- visit_05: after analysis period
+    ('Q1', 'JPN', DATE '2024-12-16', DATE '2024-12-16', FALSE, FALSE, 100, 1),     -- visit_05: before analysis period
     ('Q1', 'DEU', DATE '2025-01-20', DATE '2025-01-21', FALSE, FALSE, NULL, 1),     -- visit_06: missing Wikipedia page id
     ('Q1', 'JPN', DATE '2025-02-10', DATE '2025-02-12', FALSE, FALSE, 100, 0);     -- visit_07 (older revision)
 """
@@ -73,9 +75,10 @@ def test_each_visit_points_to_the_leader_version_valid_on_its_first_day():
         """
     ).fetchall()
     assert rows == [
-        (1, "2025-02-10", 10, 1, 3, False, "2025-01-26", "2025-02-27"),
-        (2, "2025-03-31", 10, 1, 2, True,  "2025-03-16", "2025-04-16"),
-        (3, "2025-04-01", 11, 3, 4, False, "2025-03-17", "2025-04-19"),
+        (1, "2024-12-17", 10, 1, 1, False, "2024-12-02", "2025-01-01"),
+        (2, "2025-02-10", 10, 1, 3, False, "2025-01-26", "2025-02-27"),
+        (3, "2025-03-13", 10, 1, 1, True,  "2025-02-26", "2025-03-28"),
+        (4, "2025-03-14", 11, 3, 1, False, "2025-02-27", "2025-03-29"),
     ]
 
 
@@ -83,9 +86,15 @@ def test_each_broken_visit_is_quarantined_under_its_rule():
     connection = build()
     quarantined = dict(connection.execute(
         "SELECT rule_id, count(*) FROM quality_quarantine GROUP BY 1").fetchall())
-    assert quarantined == {f"visit_0{i}_{name}": 1 for i, name in enumerate(
-        ["leader_unknown", "host_unknown", "same_country", "dates_invalid", "out_of_scope",
-         "field_missing", "duplicate"], start=1)}
+    assert quarantined == {
+        "visit_01_leader_unknown": 1,
+        "visit_02_host_unknown": 1,
+        "visit_03_same_country": 1,
+        "visit_04_dates_invalid": 1,
+        "visit_05_out_of_scope": 2,
+        "visit_06_field_missing": 1,
+        "visit_07_duplicate": 1,
+    }
     # The duplicate kept is the latest revision.
     assert connection.execute(
         "SELECT row_data->>'wiki_revision_id' FROM quality_quarantine WHERE rule_id = 'visit_07_duplicate'"

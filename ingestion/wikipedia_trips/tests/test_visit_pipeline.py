@@ -1,13 +1,17 @@
 import json
+from datetime import date
 from unittest.mock import patch
 
 import pytest
 
+from ingestion.wikipedia_trips.config import load_analysis_period
 from ingestion.wikipedia_trips.__main__ import main
 from ingestion.wikipedia_trips.ingestion_pipeline import (
     extract_page_visits,
+    normalize_and_filter_visit_dates,
     normalize_saved_visit_dates,
 )
+from ingestion.wikipedia_trips.inventory import load_inventory
 from ingestion.wikipedia_trips.storage import save_raw_page
 
 
@@ -17,12 +21,42 @@ HTML = '''
 <table class="wikitable">
 <tr><th>Country</th><th>Areas visited</th><th>Date(s)</th><th>Details</th></tr>
 <tr><td rowspan="2">Qatar [1]</td><td>Lusail</td><td>1 January</td><td>France and Argentina</td></tr>
-<tr><td>Doha</td><td>30 June–2 July</td><td>Meeting</td></tr>
+<tr><td>Doha</td><td>14 March</td><td>Meeting</td></tr>
 <tr><td>France</td><td>Paris</td><td>1 July</td><td>Outside scope</td></tr>
 <tr><td>France</td><td>Paris</td><td>TBD</td><td>Unknown date</td></tr>
 </table>
 <h2>2026</h2><table class="wikitable"><tr><td>Ignore</td></tr></table>
 '''
+
+
+def test_analysis_period_matches_gdelt_and_includes_both_visit_start_boundaries():
+    assert load_analysis_period() == (date(2024, 12, 17), date(2025, 3, 14))
+
+    raw_visits = [
+        {'year': 2024, 'date_raw': '16 December', 'host_country_raw': 'Italy'},
+        {'year': 2024, 'date_raw': '17 December', 'host_country_raw': 'Italy'},
+        {'year': 2025, 'date_raw': '14 March', 'host_country_raw': 'Italy'},
+        {'year': 2025, 'date_raw': '15 March', 'host_country_raw': 'Italy'},
+    ]
+    visits, anomalies, excluded = normalize_and_filter_visit_dates(
+        raw_visits, *load_analysis_period()
+    )
+
+    assert [visit['start_date'] for visit in visits] == ['2024-12-17', '2025-03-14']
+    assert anomalies == []
+    assert excluded == 2
+
+
+def test_inventory_extracts_both_year_sections_for_the_analysis_period():
+    required_years = {2024, 2025}
+    sources = [
+        source
+        for leader in load_inventory()
+        for source in leader['trips_pages']
+    ]
+
+    assert sources
+    assert all(required_years.issubset(source['years']) for source in sources)
 
 
 def test_parser_handles_subsections_and_country_rowspans():
@@ -85,7 +119,7 @@ def test_page_without_trip_table_is_saved_as_anomaly(tmp_path):
     )
     analysis_config = tmp_path / 'analysis.yaml'
     analysis_config.write_text(
-        'start_date: "2025-01-01"\nend_date: "2025-06-30"\n',
+        'start_date: "2024-12-17"\nend_date: "2025-03-14"\n',
         encoding='utf-8',
     )
 
@@ -137,7 +171,7 @@ def test_cli_saved_html_through_qid_cache_and_output_files(tmp_path, monkeypatch
         'Emmanuel Macron': {'qid': 'Q3052772', 'resolved_title': 'Emmanuel Macron', 'status': 'resolved'},
     }}))
     config = tmp_path / 'analysis.yaml'
-    config.write_text('start_date: "2025-01-01"\nend_date: "2025-06-30"\n')
+    config.write_text('start_date: "2024-12-17"\nend_date: "2025-03-14"\n')
     output = tmp_path / 'output'
     monkeypatch.setattr('sys.argv', ['wikipedia_trips', '--normalize', '--saved-page', str(capture),
                                     '--leader', 'Emmanuel Macron', '--inventory', str(inventory),
@@ -150,7 +184,7 @@ def test_cli_saved_html_through_qid_cache_and_output_files(tmp_path, monkeypatch
     visits = json.loads(files[0].read_text())
     anomalies = json.loads(files[0].with_name('anomalies.json').read_text())
     assert len(visits) == 2
-    assert visits[1]['end_date'] == '2025-07-02'  # Selection uses the start, not the end.
+    assert visits[1]['end_date'] == '2025-03-14'
     assert all(visit['host_country_qid'] == 'Q846' for visit in visits)
     assert visits[0]['host_country_raw'] == 'Qatar [1]'
     assert visits[0]['host_country_name'] == 'Qatar'
