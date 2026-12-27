@@ -10,7 +10,7 @@ gdelt_event_id,event_date,country_a,country_b,event_code,num_sources,num_article
 1228051463,2025-02-22,ITA,USA,010,1,2,https://www.wptv.com/news/region-c-palm-beach-county/riviera-beach/rivera-beach-police-pension-fund-hopes-to-cash-in-on-target-lawsuit,not_relevant
 1237814068,2025-04-14,CHN,EGY,040,1,4,http://www.bjreview.com/Xinjiang_Today/202503/t20250326_800396576.html,relevant
 1232439025,2025-03-16,RUS,UKR,017,1,4,https://www.lbc.co.uk/news/war-ukraine/ukraine-putin-ally-ukrainian-should-be-thankful-bombed/,relevant
-1232439044,2025-03-16,RUS,VEN,042,1,2,https://www.lbc.co.uk/news/war-ukraine/ukraine-putin-ally-ukrainian-should-be-thankful-bombed/,relevant
+1232439044,2025-03-16,RUS,VEN,042,1,2,https://www.lbc.co.uk/news/war-ukraine/ukraine-putin-ally-ukrainian-should-be-thankful-bombed/,not_relevant
 1238296615,2025-04-16,ISR,PSE,111,1,3,https://www.arabtimesonline.com/news/no-fairytale-ending-kuwait-blocks-snow-white-over-israeli-star/,relevant
 1238296391,2025-04-16,ISR,KWT,172,1,8,https://www.arabtimesonline.com/news/no-fairytale-ending-kuwait-blocks-snow-white-over-israeli-star/,relevant
 1226625959,2025-02-14,CAN,TUN,173,1,4,https://nationalpost.com/news/canada/chiheb-esseghaier-via-rail-terrorist-deportation-mental-health,not_relevant
@@ -18,8 +18,8 @@ gdelt_event_id,event_date,country_a,country_b,event_code,num_sources,num_article
 1221402801,2025-01-18,ISR,LBN,033,1,10,https://www.middleeastmonitor.com/20250118-us-pledges-117m-in-security-aid-to-lebanon-for-implementation-of-ceasefire-with-israel/,relevant
 1221403108,2025-01-18,ISR,USA,051,1,5,https://www.middleeastmonitor.com/20250118-us-pledges-117m-in-security-aid-to-lebanon-for-implementation-of-ceasefire-with-israel/,relevant
 1230479868,2025-03-06,IRN,USA,114,1,4,https://www.theweek.in/news/middle-east/2025/03/06/why-an-iranian-judge-fined-us-government-12-6-billion-for-harming-thalassemia-patients.html,relevant
-1230479855,2025-03-06,CHE,IRN,020,1,2,https://www.theweek.in/news/middle-east/2025/03/06/why-an-iranian-judge-fined-us-government-12-6-billion-for-harming-thalassemia-patients.html,uncertain
-1219603095,2025-01-09,MDV,USA,120,1,3,https://infotel.ca/newsitem/us-trump-imperialism/cp1807128768,uncertain
+1230479855,2025-03-06,CHE,IRN,020,1,2,https://www.theweek.in/news/middle-east/2025/03/06/why-an-iranian-judge-fined-us-government-12-6-billion-for-harming-thalassemia-patients.html,not_relevant
+1219603095,2025-01-09,MDV,USA,120,1,3,https://infotel.ca/newsitem/us-trump-imperialism/cp1807128768,not_relevant
 1219602434,2025-01-09,DNK,USA,010,1,2,https://infotel.ca/newsitem/us-trump-imperialism/cp1807128768,relevant
 1222748353,2025-01-25,IRN,ISR,010,1,4,https://www.christianpost.com:443/news/trump-says-hes-hopeful-iran-deal-can-be-reached-without-israel.html,relevant
 1226943903,2025-02-17,AUS,GBR,182,1,10,https://www.dailymail.co.uk/news/article-14404237/Manhunt-man-stab-Manchester-Victoria-tram.html,not_relevant
