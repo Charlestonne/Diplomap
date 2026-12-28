@@ -49,7 +49,7 @@ def test_check_model_available_fails_when_model_is_missing(
         pilot_llm.check_model_available("http://localhost:11434", "qwen3.5:4b")
 
 
-def test_classify_article_sends_pair_and_article_but_not_gold_label(
+def test_classify_article_sends_pairs_and_article_but_not_gold_labels(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     sent: dict = {}
@@ -60,23 +60,45 @@ def test_classify_article_sends_pair_and_article_but_not_gold_label(
         return FakeResponse(
             {
                 "message": {
-                    "content": '{"relevance":"relevant","reason":"The article describes bilateral talks."}'
+                    "content": (
+                        '{"decisions":['
+                        '{"gdelt_event_id":"1","decision":"keep","reason":"Bilateral talks."},'
+                        '{"gdelt_event_id":"2","decision":"discard","reason":"Only fashion news."}'
+                        ']}'
+                    )
                 }
             }
         )
 
     monkeypatch.setattr(pilot_llm.requests, "post", fake_post)
 
+    article = pilot_llm.ArticleContext(
+        source_url="https://example.test/one",
+        title="Official talks",
+        text="France and Germany held bilateral talks.",
+        cases=[
+            pilot_llm.ArticleCase(
+                gdelt_event_id="1",
+                event_date="2025-01-01",
+                country_a="FRA",
+                country_a_name="France",
+                country_b="DEU",
+                country_b_name="Germany",
+            ),
+            pilot_llm.ArticleCase(
+                gdelt_event_id="2",
+                event_date="2025-01-02",
+                country_a="FRA",
+                country_a_name="France",
+                country_b="DEU",
+                country_b_name="Germany",
+            ),
+        ],
+    )
     result = pilot_llm.classify_article(
         base_url="http://localhost:11434",
         model="qwen3.5:4b",
-        country_a="FRA",
-        country_a_name="France",
-        country_b="DEU",
-        country_b_name="Germany",
-        event_date="2025-01-01",
-        title="Official talks",
-        text="France and Germany held bilateral talks.",
+        article=article,
     )
 
     prompt = sent["body"]["messages"][1]["content"]
@@ -84,24 +106,64 @@ def test_classify_article_sends_pair_and_article_but_not_gold_label(
     assert "France (FRA)" in prompt
     assert "Germany (DEU)" in prompt
     assert "France and Germany held bilateral talks." in prompt
-    assert "relevant" == result.relevance
-    assert "gold_label" not in prompt
+    assert result["1"].decision == "keep"
+    assert result["2"].decision == "discard"
+    assert '"relevance":"relevant"' not in prompt
+    assert '"relevance":"uncertain"' not in prompt
     assert sent["body"]["options"]["temperature"] == 0
+    assert sent["body"]["options"]["num_ctx"] == 4096
+    assert sent["body"]["options"]["num_predict"] == 192
+    assert "between BOTH countries" in prompt
+    assert "heads of state, official institutions, armed" in prompt
+    assert "company story with no government/state role" in prompt
+    assert "such as tariffs, sanctions, aid, threats" in prompt
+    assert "US tariffs imposed on Canada or Mexico" in prompt
+    assert "A summit where both governments participate also counts" in prompt
+    assert "never discard because information is missing" in prompt
 
 
 @pytest.mark.parametrize(
     "content",
     [
         "not JSON",
-        '{"relevance":"maybe","reason":"Not a valid label."}',
-        '{"relevance":"relevant","reason":""}',
+        '{"relevance":"maybe","reason":"Not a valid decision."}',
+        '{"decisions":[{"gdelt_event_id":"1","decision":"maybe","reason":"Bad."}]}',
+        '{"decisions":[{"gdelt_event_id":"1","decision":"discard","reason":""}]}',
         "[]",
     ],
 )
-def test_invalid_model_output_becomes_uncertain(content: str) -> None:
-    result = pilot_llm._parse_classification(content)
+def test_invalid_model_output_defaults_to_keep(content: str) -> None:
+    result = pilot_llm._parse_classifications(content, ["1"])
 
-    assert result.relevance == "uncertain"
+    assert result["1"].decision == "keep"
+    assert "safety" in result["1"].reason.lower()
+
+
+def test_missing_batch_decision_defaults_to_keep() -> None:
+    result = pilot_llm._parse_classifications(
+        '{"decisions":[{"gdelt_event_id":"1","decision":"discard","reason":"Sports."}]}',
+        ["1", "2"],
+    )
+
+    assert result["1"].decision == "discard"
+    assert result["2"].decision == "keep"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected_reason"),
+    [
+        ("Too short.", "too short"),
+        ("Access denied. " + ("blocked response " * 30), "blocked or incomplete"),
+    ],
+)
+def test_incomplete_article_content_is_kept_without_llm(
+    text: str,
+    expected_reason: str,
+) -> None:
+    reason = pilot_llm._article_content_issue(text)
+
+    assert reason is not None
+    assert expected_reason in reason
 
 
 def test_run_pilot_fetches_each_url_once_and_writes_predictions(
@@ -141,6 +203,7 @@ def test_run_pilot_fetches_each_url_once_and_writes_predictions(
         writer.writerows(rows)
 
     fetched_urls: list[str] = []
+    classified_articles: list[pilot_llm.ArticleContext] = []
 
     def fake_fetch(url: str) -> ArticleFetchResult:
         fetched_urls.append(url)
@@ -149,18 +212,24 @@ def test_run_pilot_fetches_each_url_once_and_writes_predictions(
             final_url=url,
             status="ok",
             title="Sample article",
-            text="Sample article text.",
+            text="Sample article text. " * 30,
         )
 
     monkeypatch.setattr(pilot_llm, "fetch_article", fake_fetch)
     monkeypatch.setattr(pilot_llm, "check_model_available", lambda *_args: None)
-    monkeypatch.setattr(
-        pilot_llm,
-        "classify_article",
-        lambda **_kwargs: pilot_llm.Classification(
-            "relevant", "The story concerns both countries."
-        ),
-    )
+    def fake_classify(**kwargs) -> dict[str, pilot_llm.Classification]:
+        article = kwargs["article"]
+        classified_articles.append(article)
+        cases = article.cases
+        return {
+            case.gdelt_event_id: pilot_llm.Classification(
+                "discard" if case.gdelt_event_id == "3" else "keep",
+                "This is a test decision.",
+            )
+            for case in cases
+        }
+
+    monkeypatch.setattr(pilot_llm, "classify_article", fake_classify)
 
     count = pilot_llm.run_pilot(
         input_path=input_path,
@@ -176,7 +245,11 @@ def test_run_pilot_fetches_each_url_once_and_writes_predictions(
         "https://example.test/story",
         "https://example.test/other",
     ]
+    assert [len(article.cases) for article in classified_articles] == [2, 1]
     assert len(predictions) == 3
-    assert predictions[0]["predicted_relevance"] == "relevant"
+    assert predictions[0]["predicted_action"] == "keep"
     assert predictions[0]["relevance"] == "relevant"
     assert predictions[0]["fetch_status"] == "ok"
+    assert predictions[2]["predicted_action"] == "discard"
+    assert predictions[0]["classification_source"] == "llm"
+    assert len(predictions[0]) == len(set(predictions[0]))
