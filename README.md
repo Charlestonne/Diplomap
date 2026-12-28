@@ -87,7 +87,21 @@ The four DAGs are created **paused**. They are chained by Airflow assets, so onl
 3. `diplomap_ingest_gdelt` downloads the daily GDELT exports between its `start_date` and `end_date` parameters and
    loads them into DuckDB. It does not depend on the two others and can run in parallel.
 4. `diplomap_build_warehouse` starts by itself once both GDELT and Wikidata have produced new data: it builds the
-   star schema, the KPI views and the Neo4j graph, then publishes `/data/warehouse/diplomap.duckdb`.
+   star schema, classifies eligible GDELT article URLs, builds the KPI views and Neo4j graph, then publishes
+   `/data/warehouse/diplomap.duckdb`.
+
+Before the warehouse build runs, Ollama must be running on the host with the configured model (default:
+`qwen3.5:4b`). The Airflow scheduler runs in Docker and reaches the host through `host.docker.internal`; on Windows,
+set `OLLAMA_HOST=0.0.0.0:11434` for the Ollama process and restart Ollama so Docker can reach it. Restrict inbound
+port `11434` in Windows Firewall to the Docker network; do not expose the unauthenticated Ollama API to the public
+internet. Set
+`DIPLOMAP_OLLAMA_URL` and `DIPLOMAP_OLLAMA_MODEL` in `.env` to override the defaults.
+
+The build classifies each distinct URL with `NumSources = 1` once. Events with multiple sources or no URL are kept.
+Decisions are checkpointed in `/data/warehouse/article_relevance_cache.duckdb` and copied into the published
+warehouse as `article_relevance_cache`; completed classifications survive an interrupted build. Progress and cache
+hit counts appear in the Airflow task logs. If Ollama is unreachable, the classification task fails and the previous
+published warehouse remains in place.
 
 So all four DAGs must be **unpaused** (the paused ones are never started by the assets), then Wikipedia and GDELT
 triggered.

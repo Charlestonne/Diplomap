@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from ingestion.article_relevance import classifier
 from ingestion.article_relevance import pilot_llm
 from ingestion.article_relevance.fetcher import ArticleFetchResult
 
@@ -16,7 +17,7 @@ class FakeResponse:
 
     def raise_for_status(self) -> None:
         if self.status_code >= 400:
-            raise pilot_llm.requests.HTTPError(f"HTTP {self.status_code}")
+            raise classifier.requests.HTTPError(f"HTTP {self.status_code}")
 
     def json(self) -> dict:
         return self.payload
@@ -26,7 +27,7 @@ def test_check_model_available_requires_installed_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        pilot_llm.requests,
+        classifier.requests,
         "get",
         lambda *_args, **_kwargs: FakeResponse(
             {"models": [{"name": "qwen3.5:4b"}]}
@@ -40,12 +41,12 @@ def test_check_model_available_fails_when_model_is_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        pilot_llm.requests,
+        classifier.requests,
         "get",
         lambda *_args, **_kwargs: FakeResponse({"models": []}),
     )
 
-    with pytest.raises(pilot_llm.OllamaUnavailableError, match="not installed"):
+    with pytest.raises(classifier.OllamaUnavailableError, match="not installed"):
         pilot_llm.check_model_available("http://localhost:11434", "qwen3.5:4b")
 
 
@@ -59,7 +60,7 @@ def test_classify_article_sends_only_url_title_and_text(
         sent["body"] = kwargs["json"]
         return FakeResponse({"message": {"content": '{"decision":"keep"}'}})
 
-    monkeypatch.setattr(pilot_llm.requests, "post", fake_post)
+    monkeypatch.setattr(classifier.requests, "post", fake_post)
     result = pilot_llm.classify_article(
         base_url="http://localhost:11434/",
         model="qwen3.5:4b",
@@ -91,7 +92,7 @@ def test_classification_without_article_text_uses_a_conservative_url_prompt(
         sent["messages"] = kwargs["json"]["messages"]
         return FakeResponse({"message": {"content": '{"decision":"keep"}'}})
 
-    monkeypatch.setattr(pilot_llm.requests, "post", fake_post)
+    monkeypatch.setattr(classifier.requests, "post", fake_post)
     result = pilot_llm.classify_article(
         base_url="http://localhost:11434",
         model="qwen3.5:4b",
@@ -114,7 +115,7 @@ def test_classification_without_article_text_uses_a_conservative_url_prompt(
     ["not JSON", '{"decision":"maybe"}', "[]"],
 )
 def test_invalid_model_output_defaults_to_keep(content: str) -> None:
-    assert pilot_llm._parse_decision(content) == pilot_llm.Classification("keep")
+    assert classifier._parse_decision(content) == classifier.Classification("keep")
 
 
 @pytest.mark.parametrize(
@@ -129,7 +130,7 @@ def test_article_text_usability(
     text: str,
     expected: bool,
 ) -> None:
-    assert pilot_llm._has_usable_article_text(text) is expected
+    assert pilot_llm.has_usable_article_text(text) is expected
 
 
 def test_run_pilot_classifies_each_url_once_and_writes_one_row_per_url(
