@@ -20,8 +20,8 @@ international-relations angle or the article is ambiguous, keep it.
 When fetching fails, the model receives only the URL and may discard it only
 when the URL makes an unrelated subject unmistakable; vague or ambiguous URLs
 default to `keep`. Successfully fetched but incomplete or blocked article text
-is kept without classification. Malformed model responses also default to
-`keep`.
+also switches to this URL-only classification. Malformed model responses
+default to `keep`.
 
 The downloader retries transient request failures and HTTP 408, 425, 429, and
 5xx responses up to three times with a short exponential delay. Permanent

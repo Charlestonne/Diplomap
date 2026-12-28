@@ -82,7 +82,7 @@ def test_classify_article_sends_only_url_title_and_text(
     assert sent["body"]["options"]["num_ctx"] == 4096
 
 
-def test_url_only_fallback_uses_a_conservative_url_prompt(
+def test_classification_without_article_text_uses_a_conservative_url_prompt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     sent: dict = {}
@@ -100,13 +100,12 @@ def test_url_only_fallback_uses_a_conservative_url_prompt(
             title=None,
             text="",
         ),
-        url_only_fallback=True,
     )
 
     system_prompt, user_prompt = [message["content"] for message in sent["messages"]]
     assert result == pilot_llm.Classification("keep")
-    assert "using only its URL" in system_prompt
-    assert "When in doubt, KEEP it" in system_prompt
+    assert "use only what is explicit in the URL" in system_prompt
+    assert "if it is vague or ambiguous, KEEP it" in system_prompt
     assert user_prompt == "URL: https://example.test/unclear-story"
 
 
@@ -119,20 +118,18 @@ def test_invalid_model_output_defaults_to_keep(content: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("text", "expected_reason"),
+    ("text", "expected"),
     [
-        ("Too short.", "too short"),
-        ("Access denied. " + ("blocked response " * 30), "blocked or incomplete"),
+        ("Too short.", False),
+        ("Access denied. " + ("blocked response " * 30), False),
+        ("Article text. " * 30, True),
     ],
 )
-def test_incomplete_article_content_is_kept_without_llm(
+def test_article_text_usability(
     text: str,
-    expected_reason: str,
+    expected: bool,
 ) -> None:
-    reason = pilot_llm._article_content_issue(text)
-
-    assert reason is not None
-    assert expected_reason in reason
+    assert pilot_llm._has_usable_article_text(text) is expected
 
 
 def test_run_pilot_classifies_each_url_once_and_writes_one_row_per_url(
@@ -241,5 +238,48 @@ def test_run_pilot_uses_url_only_llm_after_fetch_failure(
         prediction = next(csv.DictReader(output_file))
     assert prediction["predicted_action"] == "keep"
     assert prediction["classification_source"] == "url_only_llm"
-    assert classify_calls[0]["url_only_fallback"] is True
+    assert classify_calls[0]["article"].title is None
+    assert classify_calls[0]["article"].text == ""
+
+
+def test_run_pilot_uses_url_only_llm_for_incomplete_article_text(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    input_path = tmp_path / "pilot.csv"
+    output_path = tmp_path / "predictions.csv"
+    input_path.write_text(
+        "source_url,relevance\nhttps://example.test/story,keep\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        pilot_llm,
+        "fetch_article",
+        lambda url: ArticleFetchResult(
+            requested_url=url,
+            final_url=url,
+            status="ok",
+            title="Story",
+            text="Too short to classify.",
+        ),
+    )
+    monkeypatch.setattr(pilot_llm, "check_model_available", lambda *_args: None)
+    classify_calls: list[dict] = []
+
+    def fake_classify(**kwargs) -> pilot_llm.Classification:
+        classify_calls.append(kwargs)
+        return pilot_llm.Classification("keep")
+
+    monkeypatch.setattr(pilot_llm, "classify_article", fake_classify)
+
+    pilot_llm.run_pilot(
+        input_path=input_path,
+        output_path=output_path,
+        fetch_delay_seconds=0,
+    )
+
+    with output_path.open(encoding="utf-8", newline="") as output_file:
+        prediction = next(csv.DictReader(output_file))
+    assert prediction["classification_source"] == "url_only_llm"
+    assert classify_calls[0]["article"].title is None
     assert classify_calls[0]["article"].text == ""
