@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import socket
+import time
 from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import urljoin, urlsplit
@@ -29,9 +30,17 @@ FetchStatus = Literal[
 DEFAULT_TIMEOUT = (5.0, 20.0)
 DEFAULT_MAX_BYTES = 5 * 1024 * 1024
 DEFAULT_MAX_REDIRECTS = 5
+DEFAULT_MAX_ATTEMPTS = 3
+DEFAULT_RETRY_BACKOFF_SECONDS = 0.5
 USER_AGENT = "Diplomap/1.0 (article relevance research)"
 HTML_CONTENT_TYPES = {"text/html", "application/xhtml+xml"}
 REDIRECT_STATUSES = {301, 302, 303, 307, 308}
+RETRYABLE_HTTP_STATUSES = {408, 425, 429, 500, 502, 503, 504}
+REQUEST_HEADERS = {
+    "User-Agent": USER_AGENT,
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.8",
+}
 
 
 @dataclass(frozen=True)
@@ -51,6 +60,40 @@ class _UnsafeURL(ValueError):
 
 class _InvalidURL(ValueError):
     pass
+
+
+def _get_with_retries(
+    url: str,
+    *,
+    timeout: tuple[float, float],
+    max_attempts: int,
+    retry_backoff_seconds: float,
+) -> requests.Response:
+    for attempt in range(max_attempts):
+        try:
+            response = requests.get(
+                url,
+                headers=REQUEST_HEADERS,
+                timeout=timeout,
+                allow_redirects=False,
+                stream=True,
+            )
+        except requests.RequestException:
+            if attempt + 1 == max_attempts:
+                raise
+            time.sleep(retry_backoff_seconds * (2**attempt))
+            continue
+
+        if (
+            response.status_code not in RETRYABLE_HTTP_STATUSES
+            or attempt + 1 == max_attempts
+        ):
+            return response
+
+        response.close()
+        time.sleep(retry_backoff_seconds * (2**attempt))
+
+    raise RuntimeError("Request retry loop exited unexpectedly.")
 
 
 def _validate_public_url(url: str) -> None:
@@ -116,12 +159,19 @@ def fetch_article(
     timeout: tuple[float, float] = DEFAULT_TIMEOUT,
     max_bytes: int = DEFAULT_MAX_BYTES,
     max_redirects: int = DEFAULT_MAX_REDIRECTS,
+    max_attempts: int = DEFAULT_MAX_ATTEMPTS,
+    retry_backoff_seconds: float = DEFAULT_RETRY_BACKOFF_SECONDS,
 ) -> ArticleFetchResult:
     """Fetch a public HTML page and return its extracted title and main text.
 
     Network and extraction failures are returned with an explicit status so the
     caller can classify them as uncertain instead of treating them as irrelevant.
     """
+    if max_attempts < 1:
+        raise ValueError("max_attempts must be at least 1")
+    if retry_backoff_seconds < 0:
+        raise ValueError("retry_backoff_seconds must be non-negative")
+
     current_url = url
     visited_urls: set[str] = set()
 
@@ -146,12 +196,11 @@ def fetch_article(
         visited_urls.add(normalized_url)
 
         try:
-            response = requests.get(
+            response = _get_with_retries(
                 current_url,
-                headers={"User-Agent": USER_AGENT},
                 timeout=timeout,
-                allow_redirects=False,
-                stream=True,
+                max_attempts=max_attempts,
+                retry_backoff_seconds=retry_backoff_seconds,
             )
         except requests.RequestException as error:
             return _failure(

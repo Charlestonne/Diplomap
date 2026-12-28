@@ -82,6 +82,34 @@ def test_classify_article_sends_only_url_title_and_text(
     assert sent["body"]["options"]["num_ctx"] == 4096
 
 
+def test_url_only_fallback_uses_a_conservative_url_prompt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: dict = {}
+
+    def fake_post(_url: str, **kwargs) -> FakeResponse:
+        sent["messages"] = kwargs["json"]["messages"]
+        return FakeResponse({"message": {"content": '{"decision":"keep"}'}})
+
+    monkeypatch.setattr(pilot_llm.requests, "post", fake_post)
+    result = pilot_llm.classify_article(
+        base_url="http://localhost:11434",
+        model="qwen3.5:4b",
+        article=pilot_llm.ArticleContext(
+            source_url="https://example.test/unclear-story",
+            title=None,
+            text="",
+        ),
+        url_only_fallback=True,
+    )
+
+    system_prompt, user_prompt = [message["content"] for message in sent["messages"]]
+    assert result == pilot_llm.Classification("keep")
+    assert "using only its URL" in system_prompt
+    assert "When in doubt, KEEP it" in system_prompt
+    assert user_prompt == "URL: https://example.test/unclear-story"
+
+
 @pytest.mark.parametrize(
     "content",
     ["not JSON", '{"decision":"maybe"}', "[]"],
@@ -172,7 +200,7 @@ def test_run_pilot_classifies_each_url_once_and_writes_one_row_per_url(
     assert "gdelt_event_id" not in predictions[0]
 
 
-def test_run_pilot_keeps_fetch_failures_without_calling_llm(
+def test_run_pilot_uses_url_only_llm_after_fetch_failure(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -188,17 +216,20 @@ def test_run_pilot_keeps_fetch_failures_without_calling_llm(
         lambda url: ArticleFetchResult(
             requested_url=url,
             final_url=None,
-            status="timeout",
+            status="http_error",
             title=None,
             text="",
+            http_status=403,
         ),
     )
     monkeypatch.setattr(pilot_llm, "check_model_available", lambda *_args: None)
-    monkeypatch.setattr(
-        pilot_llm,
-        "classify_article",
-        lambda **_kwargs: pytest.fail("LLM should not classify a fetch failure"),
-    )
+    classify_calls: list[dict] = []
+
+    def fake_classify(**kwargs) -> pilot_llm.Classification:
+        classify_calls.append(kwargs)
+        return pilot_llm.Classification("keep")
+
+    monkeypatch.setattr(pilot_llm, "classify_article", fake_classify)
 
     pilot_llm.run_pilot(
         input_path=input_path,
@@ -209,4 +240,6 @@ def test_run_pilot_keeps_fetch_failures_without_calling_llm(
     with output_path.open(encoding="utf-8", newline="") as output_file:
         prediction = next(csv.DictReader(output_file))
     assert prediction["predicted_action"] == "keep"
-    assert prediction["classification_source"] == "fetch_fallback"
+    assert prediction["classification_source"] == "url_only_llm"
+    assert classify_calls[0]["url_only_fallback"] is True
+    assert classify_calls[0]["article"].text == ""

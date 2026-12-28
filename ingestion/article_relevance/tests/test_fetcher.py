@@ -132,7 +132,13 @@ def test_fetch_article_rejects_redirect_to_private_address(
 def test_fetch_article_reports_http_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     _resolve_public_ip(monkeypatch)
     response = FakeResponse(status_code=404)
-    monkeypatch.setattr(fetcher.requests, "get", lambda *_args, **_kwargs: response)
+    requested: list[str] = []
+
+    def fake_get(url: str, **_kwargs) -> FakeResponse:
+        requested.append(url)
+        return response
+
+    monkeypatch.setattr(fetcher.requests, "get", fake_get)
 
     result = fetcher.fetch_article("https://example.test/missing")
 
@@ -140,6 +146,7 @@ def test_fetch_article_reports_http_errors(monkeypatch: pytest.MonkeyPatch) -> N
     assert result.http_status == 404
     assert result.error == "HTTP 404"
     assert response.closed
+    assert len(requested) == 1
 
 
 def test_fetch_article_reports_request_errors(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -150,10 +157,79 @@ def test_fetch_article_reports_request_errors(monkeypatch: pytest.MonkeyPatch) -
 
     monkeypatch.setattr(fetcher.requests, "get", fail_request)
 
-    result = fetcher.fetch_article("https://example.test/story")
+    result = fetcher.fetch_article(
+        "https://example.test/story",
+        max_attempts=1,
+    )
 
     assert result.status == "request_error"
     assert result.error.startswith("Timeout:")
+
+
+def test_fetch_article_retries_temporary_http_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _resolve_public_ip(monkeypatch)
+    responses = [
+        FakeResponse(status_code=503),
+        FakeResponse(),
+    ]
+    calls: list[dict] = []
+
+    def fake_get(_url: str, **kwargs) -> FakeResponse:
+        calls.append(kwargs)
+        return responses.pop(0)
+
+    monkeypatch.setattr(fetcher.requests, "get", fake_get)
+    monkeypatch.setattr(fetcher.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(
+        fetcher.trafilatura,
+        "bare_extraction",
+        lambda *_args, **_kwargs: SimpleNamespace(title="Title", text="Article text"),
+    )
+
+    result = fetcher.fetch_article(
+        "https://example.test/story",
+        max_attempts=2,
+        retry_backoff_seconds=0,
+    )
+
+    assert result.status == "ok"
+    assert len(calls) == 2
+    assert responses == []
+    assert calls[0]["headers"]["User-Agent"] == fetcher.USER_AGENT
+    assert "text/html" in calls[0]["headers"]["Accept"]
+
+
+def test_fetch_article_retries_temporary_request_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _resolve_public_ip(monkeypatch)
+    calls = 0
+
+    def fake_get(*_args, **_kwargs) -> FakeResponse:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise requests.Timeout("temporary timeout")
+        return FakeResponse()
+
+    monkeypatch.setattr(fetcher.requests, "get", fake_get)
+    monkeypatch.setattr(fetcher.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(
+        fetcher.trafilatura,
+        "bare_extraction",
+        lambda *_args, **_kwargs: SimpleNamespace(title="Title", text="Article text"),
+    )
+
+    result = fetcher.fetch_article(
+        "https://example.test/story",
+        max_attempts=2,
+        retry_backoff_seconds=0,
+    )
+
+    assert result.status == "ok"
+    assert calls == 2
 
 
 def test_fetch_article_reports_stream_errors_and_closes_response(

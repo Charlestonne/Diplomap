@@ -17,8 +17,17 @@ minor municipal news, local accidents or disasters, or company news with no
 international or government dimension. If there is any meaningful
 international-relations angle or the article is ambiguous, keep it.
 
-Missing, incomplete, or blocked article text is kept without asking the model.
-Malformed model responses also default to `keep`.
+When fetching fails, the model receives only the URL and may discard it only
+when the URL makes an unrelated subject unmistakable; vague or ambiguous URLs
+default to `keep`. Successfully fetched but incomplete or blocked article text
+is kept without classification. Malformed model responses also default to
+`keep`.
+
+The downloader retries transient request failures and HTTP 408, 425, 429, and
+5xx responses up to three times with a short exponential delay. Permanent
+responses such as 403 and 404 are not retried; they are passed to the
+conservative URL-only fallback instead. The downloader does not attempt to
+bypass site access controls.
 
 From the repository root, with Ollama running on the same machine and the model
 already pulled:
@@ -33,8 +42,9 @@ writes `ingestion/article_relevance/pilot_predictions_simple.csv`, and uses
 `http://localhost:11434`. Override the model, endpoint, input, or output with
 `--model`, `--ollama-url`, `--input`, and `--output`.
 
-Each unique URL is fetched and classified only once per run, so the 100-row
-pilot with 73 distinct URLs requires at most 73 model calls. The runner waits
-one second between URL fetches. Article text is capped at 4,000 characters and
-Ollama uses a 4,096-token context. The summary compares predictions with the
-manual `keep`/`discard` labels.
+Each unique URL is fetched only once per run, so the 100-row pilot with 73
+distinct URLs requires at most 73 model calls. The runner waits one second
+between URL fetches. Article text is capped at 4,000 characters and Ollama uses
+a 4,096-token context. The summary compares predictions with the manual
+`keep`/`discard` labels and reports URL-only fallback classifications
+separately.
