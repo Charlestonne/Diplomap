@@ -28,13 +28,13 @@ gdelt_event_id,event_date,country_a,country_b,event_code,num_sources,num_article
 1219836932,2025-01-10,FRA,PAK,043,1,4,https://www.khaleejtimes.com/business/aviation/pakistan-pia-flight-departs-for-paris-after-eu-lifts-4-year-ban,keep
 1237037571,2025-04-02,LBN,SYR,160,1,4,https://www.aol.com/news/exclusive-trump-administration-moves-restore-222253544.html,keep
 1225624924,2025-02-10,JOR,USA,010,1,2,https://metro.co.uk/2025/02/10/jordan-spieth-issues-warning-pga-tour-rivals-return-form-phoenix-open-22527496/,discard
-1219888368,2025-01-10,GBR,USA,040,1,2,https://www.fastmarkets.com/insights/london-pulp-week-lessons-learned-year-ahead/,discard
-1232621421,2025-03-17,LUX,USA,042,1,10,https://talkingpointsmemo.com/morning-memo/trumps-open-defiance-of-federal-courts-is-now-at-hand,discard
+1219888368,2025-01-10,GBR,USA,040,1,2,https://www.fastmarkets.com/insights/london-pulp-week-lessons-learned-year-ahead/,keep
+1232621421,2025-03-17,LUX,USA,042,1,10,https://talkingpointsmemo.com/morning-memo/trumps-open-defiance-of-federal-courts-is-now-at-hand,keep
 1226155220,2025-02-12,ARM,USA,042,1,2,https://asbarez.com/anca-congratulates-dni-gabbard-urges-investigation-into-us-complicity-in-artsakh-ethnic-cleansing/,keep
 1233630529,2025-03-22,AUS,IDN,182,1,2,https://www.channelnewsasia.com/asia/australian-tourist-killed-2-injured-snorkelling-boat-capsizes-indonesias-bali-island-5016436,discard
 1224517885,2025-02-04,CHN,USA,020,1,2,https://www.firstpost.com/tech/download-deepseek-go-to-jail-for-20-yrs-us-senator-hawley-proposes-prison-time-for-using-chinese-ai-13859559.html,keep
 1236105283,2025-04-04,CHN,GBR,042,1,8,http://www.china.org.cn/arts/2025-04/04/content_117805974.htm,keep
-1234521253,2025-03-27,CAN,MEX,013,1,2,https://www.wsws.org/en/articles/2025/03/26/hscq-m26.html,discard
+1234521253,2025-03-27,CAN,MEX,013,1,2,https://www.wsws.org/en/articles/2025/03/26/hscq-m26.html,keep
 1225106685,2025-02-07,EGY,USA,090,1,8,https://www.kalb.com/2025/02/06/rpso-investigate-shooting-england-drive/,discard
 1216650305,2024-12-19,ISR,YEM,1124,1,6,https://morningstaronline.co.uk/article/israeli-bombers-pound-yemen-and-gaza-human-rights-watch-accuses-tel-aviv-genocide,keep
 1216649441,2024-12-19,GBR,ISR,051,1,2,https://morningstaronline.co.uk/article/israeli-bombers-pound-yemen-and-gaza-human-rights-watch-accuses-tel-aviv-genocide,keep
@@ -52,7 +52,7 @@ gdelt_event_id,event_date,country_a,country_b,event_code,num_sources,num_article
 1231160100,2025-03-10,ETH,SOM,040,1,2,https://addisstandard.com/from-lost-cause-to-national-agenda-ethiopias-bold-move-to-end-landlocked-isolation-secure-coastal-gateway/,keep
 1235516026,2025-04-01,BLR,UKR,013,1,10,https://www.ukrinform.net/rubric-ato/3977183-sbgs-spox-situation-on-border-with-belarus-does-not-pose-threat-to-ukraine.html,keep
 1228565757,2025-02-25,TZA,ZWE,040,1,2,https://www.capitalfm.co.ke/news/2025/02/uhuru-hailemariam-obasanjo-named-peace-facilitators-for-drc-process/,keep
-1234083407,2025-03-25,CAN,IRN,043,1,6,https://www.pressdemocrat.com/article/news/canadas-leader-laments-lost-friendship-with-us-in-town-that-sheltered-stra/,discard
+1234083407,2025-03-25,CAN,IRN,043,1,6,https://www.pressdemocrat.com/article/news/canadas-leader-laments-lost-friendship-with-us-in-town-that-sheltered-stra/,keep
 1232279450,2025-03-15,PSE,USA,072,1,2,https://www.theguardian.com/us-news/2025/mar/15/universities-columbia-trump,keep
 1223386251,2025-01-29,EGY,JOR,020,1,2,https://english.aawsat.com/arab-world/5106277-rubio-told-egypt-about-need-stop-hamas-governing-gaza-again,keep
 1237031903,2025-04-09,JAM,NLD,010,1,2,https://10magazine.com/bianca-saunders-zine-38-love-lane/,discard
@@ -88,7 +88,7 @@ gdelt_event_id,event_date,country_a,country_b,event_code,num_sources,num_article
 1225169932,2025-02-07,ARM,FRA,040,1,7,https://panarmenian.net/eng/news/318989/,keep
 1225170291,2025-02-07,FRA,USA,042,1,2,https://panarmenian.net/eng/news/318989/,keep
 1236557147,2025-04-07,PSE,QAT,111,1,4,https://www.qatar-tribune.com/article/170831/latest-news/qatar-press-center-condemns-massacre-of-journalists-in-gaza,keep
-1233800282,2025-03-23,KEN,USA,043,1,2,https://www.the-star.co.ke/news/2025-03-23-six-killed-after-shabaab-raid-police-camp,discard
+1233800282,2025-03-23,KEN,USA,043,1,2,https://www.the-star.co.ke/news/2025-03-23-six-killed-after-shabaab-raid-police-camp,keep
 1234693654,2025-03-27,ARG,USA,042,1,8,https://www.cleveland.com/news/2025/03/measles-outbreak-hits-ohio-podcast-hosts-slam-anti-vaxxers-for-endangering-public-health.html,discard
 1223314416,2025-01-28,GBR,IRL,130,1,10,https://www.irishnews.com/news/politics/fields-and-lakes-that-straddle-border-could-be-split-by-different-rules-brexit-report-finds-VIDY2ECWWFFL3MAX7777P6NADQ/,keep
 1218254871,2024-12-31,CHN,TWN,110,1,2,https://new.finalcall.com/2024/12/30/china-slams-pentagon-report-slams-u-s-as-war-addicted-threat-to-global-security/,keep
