@@ -109,6 +109,11 @@ make trigger-gdelt GDELT_START_DATE=2024-12-17 GDELT_END_DATE=2025-01-15   # sho
 > it to a few weeks, for example `GDELT_END_DATE=2025-01-15`. The warehouse is still built, only the visits
 > covered by the downloaded days get KPIs.
 
+> **Known GDELT outage.** GDELT published no export or mentions file from `2025-06-15` to `2025-07-01`
+> (`2025-06-14` and `2025-07-02` are partial). These days are listed in `KNOWN_SOURCE_GAPS`
+> (`ingestion/gdelt_events/downloader.py`): `diplomap_ingest_gdelt` logs them and still fails on any other day
+> without a file. What it means for the KPIs: `warehouse/profiling/gdelt_measures.md`, *Source coverage gap*.
+
 Follow the runs in the UI (*Grid* view of each DAG) or with `make dags` / `make errors`. Once
 `diplomap_build_warehouse` has succeeded, point the backend at the real data: set `DIPLOMAP_API_MODE=warehouse` in
 `.env`, then `docker compose up -d backend`.

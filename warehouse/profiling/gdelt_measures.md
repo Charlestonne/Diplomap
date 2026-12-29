@@ -43,6 +43,20 @@ Numbers: `stg_gdelt_event` on the spike week (17–23 Dec 2024, 68,987 events af
 - Comparing visits across pairs mixes very different volumes: a Δ on FRA–USA rests on hundreds of events, one on FRA–BRA
   on about twenty.
 
+## Source coverage gap
+
+GDELT published no file at all, exports or mentions, from 15 Jun to 1 Jul 2025; 14 Jun (72 of 96 files) and 2 Jul
+(87 of 96) are partial. No download can fill these days: the ingestion accepts them as a known source gap
+(`KNOWN_SOURCE_GAPS` in `ingestion/gdelt_events/downloader.py`) and still fails on any other missing day.
+
+- **Events.** An event reported during the outage is lost. An event that happened during it can still appear if GDELT
+  reported it from 2 Jul on, within the 30-day allowance of R2. Event counts for these days are therefore lower, not
+  necessarily zero.
+- **Mentions.** Articles published during the outage are lost, so `media_count` and `weight` are underestimated for
+  events of the 30 days before it (from about 16 May).
+- **Affected visits.** Any visit whose PRE or POST window (±15 days) crosses 15 Jun–1 Jul, i.e. ending on or after
+  31 May and starting on or before 16 Jul 2025. Their Δ compare a window with a hole to a full one.
+
 ## Proposals for P4 (P4 owns the KPI rules)
 
 1. Show the event counts before and after next to every Δ, and flag a visit as low-volume when either window has fewer
