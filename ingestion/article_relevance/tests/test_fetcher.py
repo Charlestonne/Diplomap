@@ -109,6 +109,26 @@ def test_fetch_article_reports_invalid_url_without_request(
     assert result.status == "invalid_url"
 
 
+def test_fetch_article_handles_hostname_with_overlong_idna_label(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail_resolution(*_args, **_kwargs):
+        raise UnicodeError("label too long")
+
+    def unexpected_request(*_args, **_kwargs):
+        pytest.fail("An invalid hostname must not trigger an HTTP request")
+
+    monkeypatch.setattr(fetcher.socket, "getaddrinfo", fail_resolution)
+    monkeypatch.setattr(fetcher.requests, "get", unexpected_request)
+
+    result = fetcher.fetch_article(
+        "https://www.lex18.comcommunity-seeking-transparency-after-shooting-of-doug-harless/"
+    )
+
+    assert result.status == "invalid_url"
+    assert "label too long" in result.error
+
+
 def test_fetch_article_rejects_redirect_to_private_address(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

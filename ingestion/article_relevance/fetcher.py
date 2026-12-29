@@ -133,6 +133,8 @@ def _validate_public_url(url: str) -> None:
                     type=socket.SOCK_STREAM,
                 )
             }
+        except UnicodeError as error:
+            raise _InvalidURL(f"Invalid hostname: {error}") from error
         except socket.gaierror as error:
             raise OSError(f"Could not resolve hostname: {hostname}") from error
 
