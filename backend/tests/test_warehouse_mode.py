@@ -111,6 +111,10 @@ HIDDEN_OR_RENAMED = {
             "goldstein_w_pre", "goldstein_w_post", "delta_goldstein_w",
             "n_eff_pre", "n_eff_post", "top3_share_pre", "top3_share_post",
         )
+    }
+    | {
+        column: "hidden: GDELT outage flag, not served until the API and front end show it"
+        for column in ("gap_days_pre", "gap_days_post", "has_source_gap")
     },
 }
 # Model fields that are not a column of the view, with the column they replace.

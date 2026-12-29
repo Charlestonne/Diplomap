@@ -7,6 +7,8 @@
 -- number of outlets that mentioned it): sum(weight * x) / sum(weight). Read them with n_eff and top3_share, which
 -- tell how many events the weighted means actually rest on.
 -- A window with no event gives NULL means, NULL deltas and NULL n_eff / top3_share.
+-- gap_days_* count the days of each window inside a known GDELT outage (ref_source_gap, from
+-- ingestion/gdelt_events/downloader.py): no file was published then, so the window is incomplete.
 
 CREATE OR REPLACE VIEW v_kpi_visit AS
 WITH e AS (
@@ -39,6 +41,17 @@ w AS (
            sum(e.weight) FILTER (WHERE e.visit_window = 'POST' AND e.weight_rank <= 3) AS weight_top3_post
     FROM fact_visit v
     LEFT JOIN e ON e.visit_key = v.visit_key
+    GROUP BY v.visit_key
+),
+g AS (
+    -- Days shared by each window and each gap (0 when they do not meet), summed over the gaps.
+    SELECT v.visit_key,
+           coalesce(sum(greatest(date_diff('day', greatest(s.first_day, v.pre_window_start),
+                                           least(s.last_day, v.pre_window_end)) + 1, 0)), 0)::INTEGER   AS gap_days_pre,
+           coalesce(sum(greatest(date_diff('day', greatest(s.first_day, v.post_window_start),
+                                           least(s.last_day, v.post_window_end)) + 1, 0)), 0)::INTEGER  AS gap_days_post
+    FROM fact_visit v
+    LEFT JOIN ref_source_gap s ON TRUE
     GROUP BY v.visit_key
 )
 SELECT w.visit_key,
@@ -82,6 +95,10 @@ SELECT w.visit_key,
        power(w.weight_post, 2) / w.weight_squared_post                      AS n_eff_post,
        -- Share of the window weight carried by its 3 most weighted events.
        w.weight_top3_pre / w.weight_pre                                     AS top3_share_pre,
-       w.weight_top3_post / w.weight_post                                   AS top3_share_post
+       w.weight_top3_post / w.weight_post                                   AS top3_share_post,
+       g.gap_days_pre,
+       g.gap_days_post,
+       g.gap_days_pre + g.gap_days_post > 0                                 AS has_source_gap
 FROM w
-JOIN fact_visit v ON v.visit_key = w.visit_key;
+JOIN fact_visit v ON v.visit_key = w.visit_key
+JOIN g ON g.visit_key = w.visit_key;

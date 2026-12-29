@@ -6,7 +6,7 @@ description: >
   PRE vs POST indicators of each visit, computed on the events of v_visit_event. Read with
   warehouse/profiling/gdelt_measures.md: the deltas describe the media coverage of the country pair,
   not the relationship itself. Served by the API (format to validate with P1) and shown in the Globe view.
-sources: [fact_visit, v_visit_event]
+sources: [fact_visit, v_visit_event, ref_source_gap]
 primary_key: [visit_key]
 columns:
   - {name: visit_key, type: BIGINT, nullable: false, description: Visit (fact_visit).}
@@ -36,6 +36,9 @@ columns:
   - {name: n_eff_post, type: DOUBLE, nullable: true, description: Same in POST.}
   - {name: top3_share_pre, type: DOUBLE, nullable: true, description: "Share of the PRE weight carried by its 3 most weighted events, 0..1 (1 when the window holds 3 events or fewer)."}
   - {name: top3_share_post, type: DOUBLE, nullable: true, description: Same in POST.}
+  - {name: gap_days_pre, type: INTEGER, nullable: false, description: "Days of the PRE window inside a known GDELT outage (ref_source_gap), 0..15."}
+  - {name: gap_days_post, type: INTEGER, nullable: false, description: Same for the POST window.}
+  - {name: has_source_gap, type: BOOLEAN, nullable: false, description: "True when the PRE or POST window holds at least one day of a known GDELT outage: the window is incomplete."}
 business_rules:
   - The first means are per event. The _w columns weight each event by fact_gdelt_event.weight, the square root of its number of outlets; they describe the coverage of the most reported events more than the relationship as a whole.
   - Read the weighted indicators with n_eff and top3_share; a low n_eff means a few events drive the weighted means.
@@ -43,5 +46,6 @@ business_rules:
   - Tone and Goldstein correlate (r = 0.35, P2-11); moving together, they are one signal, not two.
   - A positive POST delta of Goldstein or cooperative share is partly mechanical, since the visit itself adds cooperative events.
   - Overlapping visits keep their events (C-02); has_overlap tells that their effects cannot be separated.
+  - GDELT published no file from 2025-06-15 to 2025-07-01 (ref_source_gap); has_source_gap marks the visits whose windows cross it, their KPIs rest on incomplete windows. The visit days themselves are in no window and are not counted.
 open_questions:
   - The low-volume threshold (10 events) comes from the spike week; revisit it once the real visits are loaded.

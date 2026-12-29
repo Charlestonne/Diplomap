@@ -54,8 +54,10 @@ GDELT published no file at all, exports or mentions, from 15 Jun to 1 Jul 2025; 
   necessarily zero.
 - **Mentions.** Articles published during the outage are lost, so `media_count` and `weight` are underestimated for
   events of the 30 days before it (from about 16 May).
-- **Affected visits.** Any visit whose PRE or POST window (±15 days) crosses 15 Jun–1 Jul, i.e. ending on or after
-  31 May and starting on or before 16 Jul 2025. Their Δ compare a window with a hole to a full one.
+- **Affected visits.** Any visit whose PRE or POST window (±15 days) crosses 15 Jun–1 Jul. Their Δ compare a window
+  with a hole to a full one. `v_kpi_visit` counts the outage days of each window (`gap_days_pre`, `gap_days_post`,
+  from the table `ref_source_gap`) and flags these visits with `has_source_gap`. The flag does not cover the
+  underestimated `weight` of the events of the 30 days before the outage.
 
 ## Proposals for P4 (P4 owns the KPI rules)
 

@@ -219,3 +219,33 @@ def test_view_matches_its_contract(view):
     ).fetchall()
     contract = yaml.safe_load((ROOT / "table_contracts" / f"{view}.yml").read_text())
     assert actual == [(c["name"], c["type"]) for c in contract["columns"]]
+
+
+def test_source_gap_days_follow_the_known_outage():
+    """Visit 4 (France -> Italy, 2025-06-10): its POST window 06-11..06-25 meets the 06-15..07-01 GDELT outage
+    on 11 days; the PRE window 05-26..06-09 and every other visit are clear of it."""
+    connection = build()
+    assert connection.execute("SELECT first_day::VARCHAR, last_day::VARCHAR FROM ref_source_gap").fetchall() == [
+        ("2025-06-15", "2025-07-01")
+    ]
+    rows = connection.execute(
+        "SELECT visit_key, gap_days_pre, gap_days_post, has_source_gap FROM v_kpi_visit ORDER BY visit_key"
+    ).fetchall()
+    assert rows == [(1, 0, 0, False), (2, 0, 0, False), (3, 0, 0, False), (4, 0, 11, True), (5, 0, 0, False)]
+
+
+def test_source_gap_days_sum_over_gaps_and_ignore_the_visit_days():
+    connection = build()
+    connection.execute(
+        """
+        DELETE FROM ref_source_gap;
+        INSERT INTO ref_source_gap VALUES
+            (DATE '2025-03-01', DATE '2025-03-02'),   -- 2 days in the PRE window of visit 1 (02-23..03-09)
+            (DATE '2025-03-09', DATE '2025-03-14'),   -- 03-09 in PRE, 03-10..12 visit days (no window), 03-13..14 in POST
+            (DATE '2025-01-01', DATE '2025-01-31');   -- meets no window
+        """
+    )
+    rows = connection.execute(
+        "SELECT gap_days_pre, gap_days_post, has_source_gap FROM v_kpi_visit WHERE visit_key = 1"
+    ).fetchall()
+    assert rows == [(3, 2, True)]
