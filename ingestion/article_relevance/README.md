@@ -63,7 +63,8 @@ environment; defaults are `http://host.docker.internal:11434` and
 unavailable, the task fails before the new warehouse is published.
 
 The warehouse classifier runs four bounded article-fetch workers and two
-classification workers by default. Fetch requests are spaced per hostname by
+classification workers by default. Pending URLs are interleaved by hostname so
+workers can make progress across different sites. Fetch requests are spaced per hostname by
 `DIPLOMAP_ARTICLE_FETCH_DELAY` (one second by default), including redirects and
 retries. Tune the worker counts with `DIPLOMAP_ARTICLE_FETCH_WORKERS` and
 `DIPLOMAP_ARTICLE_CLASSIFY_WORKERS`. To allow two concurrent requests, set

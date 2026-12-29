@@ -233,19 +233,38 @@ def classify_staging_articles(
         connection.execute(
             """
             CREATE TEMP TABLE article_relevance_work AS
-            SELECT DISTINCT trim(e.source_url) AS url_key
-            FROM stg_gdelt_event AS e
-            WHERE e.num_sources = 1
-              AND e.source_url IS NOT NULL
-              AND trim(e.source_url) <> ''
-              AND NOT EXISTS (
-                  SELECT 1
-                  FROM relevance_cache.main.article_relevance_cache AS cached
-                  WHERE cached.url_key = trim(e.source_url)
-                    AND cached.model = ?
-                    AND cached.prompt_version = ?
-              )
-            ORDER BY url_key
+            WITH pending_urls AS (
+                SELECT DISTINCT trim(e.source_url) AS url_key
+                FROM stg_gdelt_event AS e
+                WHERE e.num_sources = 1
+                  AND e.source_url IS NOT NULL
+                  AND trim(e.source_url) <> ''
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM relevance_cache.main.article_relevance_cache AS cached
+                      WHERE cached.url_key = trim(e.source_url)
+                        AND cached.model = ?
+                        AND cached.prompt_version = ?
+                  )
+            ),
+            urls_by_host AS (
+                SELECT
+                    url_key,
+                    regexp_extract(
+                        lower(url_key),
+                        '^https?://(?:[^/@]+@)?(\\[[^]]+\\]|[^/:?#]+)',
+                        1
+                    ) AS host_key
+                FROM pending_urls
+            )
+            SELECT
+                url_key,
+                host_key,
+                row_number() OVER (
+                    PARTITION BY host_key
+                    ORDER BY url_key
+                ) AS host_position
+            FROM urls_by_host
             """,
             [model, PROMPT_VERSION],
         )
@@ -280,7 +299,8 @@ def classify_staging_articles(
         if pending_count:
             with duckdb.connect(str(cache_database_path)) as cache_connection:
                 cursor = connection.execute(
-                    "SELECT url_key FROM article_relevance_work ORDER BY url_key"
+                    "SELECT url_key FROM article_relevance_work "
+                    "ORDER BY host_position, host_key, url_key"
                 )
                 fetching: dict[Future[tuple[ArticleFetchResult, float]], str] = {}
                 classifying: dict[

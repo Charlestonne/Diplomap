@@ -372,6 +372,71 @@ def test_fetch_and_classification_run_concurrently_with_one_cache_writer(
     assert cache_writer_threads == [main_thread, main_thread]
 
 
+def test_fetch_order_round_robins_hosts(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    build_path = tmp_path / "build.duckdb"
+    cache_path = tmp_path / "article_relevance_cache.duckdb"
+    urls = [
+        "https://a.example/1",
+        "https://a.example/2",
+        "https://a.example/3",
+        "https://b.example/1",
+        "https://b.example/2",
+        "https://c.example/1",
+    ]
+    with duckdb.connect(str(build_path)) as connection:
+        connection.execute(
+            "CREATE TABLE stg_gdelt_event (source_url VARCHAR, num_sources INTEGER)"
+        )
+        connection.executemany(
+            "INSERT INTO stg_gdelt_event VALUES (?, 1)",
+            [(url,) for url in urls],
+        )
+
+    monkeypatch.setattr(
+        warehouse_filter,
+        "check_model_available",
+        lambda *_args: None,
+    )
+    fetched_urls: list[str] = []
+
+    def fake_fetch(url: str, **_kwargs) -> ArticleFetchResult:
+        fetched_urls.append(url)
+        return ArticleFetchResult(
+            requested_url=url,
+            final_url=url,
+            status="ok",
+            title="Story",
+            text="Article text. " * 30,
+        )
+
+    monkeypatch.setattr(warehouse_filter, "fetch_article", fake_fetch)
+    monkeypatch.setattr(
+        warehouse_filter,
+        "classify_article",
+        lambda **_kwargs: Classification("keep"),
+    )
+
+    warehouse_filter.classify_staging_articles(
+        database_path=build_path,
+        cache_database_path=cache_path,
+        fetch_delay_seconds=0,
+        fetch_workers=1,
+        classification_workers=1,
+    )
+
+    assert fetched_urls == [
+        "https://a.example/1",
+        "https://b.example/1",
+        "https://c.example/1",
+        "https://a.example/2",
+        "https://b.example/2",
+        "https://a.example/3",
+    ]
+
+
 def test_domain_request_limiter_spaces_requests_per_hostname(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

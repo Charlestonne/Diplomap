@@ -101,8 +101,9 @@ additional VRAM. Set `DIPLOMAP_OLLAMA_URL` and `DIPLOMAP_OLLAMA_MODEL` in `.env`
 The build classifies each distinct URL with `NumSources = 1` once. Events with multiple sources or no URL are kept.
 Decisions are checkpointed in `/data/warehouse/article_relevance_cache.duckdb` and copied into the published
 warehouse as `article_relevance_cache`; completed classifications survive an interrupted build. Progress and cache
-hit counts appear in the Airflow task logs. Fetching uses four workers, classification uses two, and requests are
-rate-limited per host by `DIPLOMAP_ARTICLE_FETCH_DELAY` (default one second). These worker counts can be changed with
+hit counts appear in the Airflow task logs. Fetching uses four workers, classification uses two, and pending URLs are
+interleaved by hostname to spread requests across sites. Requests are rate-limited per host by
+`DIPLOMAP_ARTICLE_FETCH_DELAY` (default one second). These worker counts can be changed with
 `DIPLOMAP_ARTICLE_FETCH_WORKERS` and `DIPLOMAP_ARTICLE_CLASSIFY_WORKERS`. If Ollama is unreachable, the
 classification task fails and the previous published warehouse remains in place.
 
