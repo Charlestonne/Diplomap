@@ -12,28 +12,32 @@ from assets import gdelt_landing
 
 
 def download_checked(kind: str, output_dir: str, start_date: str, end_date: str) -> None:
-    """Download one kind of GDELT file and fail on a missing day or a corrupt archive."""
+    """Download one kind of GDELT file and fail on a missing day or a corrupt archive.
+
+    Days of a known source outage (downloader.KNOWN_SOURCE_GAPS) have no file to download: they are logged,
+    not treated as a failure.
+    """
     from datetime import date
     from pathlib import Path
 
     from ingestion.gdelt_events.downloader import (
         download_range,
-        iter_days,
+        missing_days,
         write_manifest,
     )
 
     directory = Path(output_dir)
     first_day = date.fromisoformat(start_date)
     last_day = date.fromisoformat(end_date)
-    expected_days = {day.isoformat() for day in iter_days(first_day, last_day)}
     rows = download_range(directory, first_day, last_day, overwrite=False, kind=kind)
     write_manifest(directory, rows, kind)
     if not rows:
         raise RuntimeError(f"No GDELT {kind} file was found for {first_day}..{last_day}")
-    downloaded_days = {str(row["date_utc"]) for row in rows}
-    missing_days = sorted(expected_days - downloaded_days)
-    if missing_days:
-        raise RuntimeError(f"No GDELT {kind} files found for UTC dates: {missing_days}")
+    unexpected, known_gaps = missing_days(first_day, last_day, rows)
+    if known_gaps:
+        print(f"Known GDELT source gap, no {kind} file for UTC dates: {known_gaps}")
+    if unexpected:
+        raise RuntimeError(f"No GDELT {kind} files found for UTC dates: {unexpected}")
     failures = [row for row in rows if not row["integrity_ok"]]
     if failures:
         raise RuntimeError(f"{len(failures)} GDELT {kind} archive(s) failed integrity checks")

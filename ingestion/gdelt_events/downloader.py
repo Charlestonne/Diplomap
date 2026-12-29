@@ -19,6 +19,9 @@ from pathlib import Path
 MASTERFILELIST_URL = "http://data.gdeltproject.org/gdeltv2/masterfilelist.txt"
 DEFAULT_START_DATE = date(2024, 12, 17)
 DEFAULT_END_DATE = date(2025, 3, 14)
+# Inclusive UTC day ranges for which the GDELT masterfilelist lists no file at all (source outage).
+# 14 Jun 2025 (72 of 96 files) and 2 Jul 2025 (87 of 96) are partial but present, so they are not listed.
+KNOWN_SOURCE_GAPS = ((date(2025, 6, 15), date(2025, 7, 1)),)
 DOWNLOAD_RETRIES = 3
 RETRY_DELAY_SECONDS = 2
 # GDELT 2.0 publishes both kinds every 15 minutes under the same timestamp.
@@ -44,6 +47,19 @@ def iter_days(start_day: date, end_day: date) -> Iterator[date]:
         raise ValueError("end_day must be on or after start_day")
     for offset in range((end_day - start_day).days + 1):
         yield start_day + timedelta(days=offset)
+
+
+def known_gap_days() -> set[date]:
+    """Every UTC day inside KNOWN_SOURCE_GAPS."""
+    return {day for first, last in KNOWN_SOURCE_GAPS for day in iter_days(first, last)}
+
+
+def missing_days(start_day: date, end_day: date, rows: list[dict[str, object]]) -> tuple[list[str], list[str]]:
+    """Split the days of the range without any file into (unexpected, known source gaps), as ISO dates."""
+    found = {str(row["date_utc"]) for row in rows}
+    gaps = {day.isoformat() for day in known_gap_days()}
+    missing = [day.isoformat() for day in iter_days(start_day, end_day) if day.isoformat() not in found]
+    return [day for day in missing if day not in gaps], [day for day in missing if day in gaps]
 
 
 def md5_file(path: Path) -> str:

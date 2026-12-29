@@ -149,3 +149,20 @@ def test_download_range_names_mentions_files_after_their_kind(
     metadata = downloader.json.loads((tmp_path / "manifest_metadata.json").read_text())
     assert metadata["file_kind"] == "mentions"
     assert metadata["verified_file_count"] == 1
+
+
+def test_missing_days_separates_known_source_gaps(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(downloader, "KNOWN_SOURCE_GAPS", ((date(2025, 6, 15), date(2025, 6, 16)),))
+    rows = [{"date_utc": "2025-06-14"}, {"date_utc": "2025-06-18"}]
+
+    unexpected, known_gaps = downloader.missing_days(date(2025, 6, 14), date(2025, 6, 18), rows)
+
+    assert unexpected == ["2025-06-17"]
+    assert known_gaps == ["2025-06-15", "2025-06-16"]
+
+
+def test_known_source_gap_covers_june_2025_outage() -> None:
+    gap = downloader.known_gap_days()
+
+    assert date(2025, 6, 15) in gap and date(2025, 7, 1) in gap
+    assert date(2025, 6, 14) not in gap and date(2025, 7, 2) not in gap
