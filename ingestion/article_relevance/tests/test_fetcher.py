@@ -232,6 +232,43 @@ def test_fetch_article_retries_temporary_request_errors(
     assert calls == 2
 
 
+def test_fetch_article_rate_limiter_covers_redirects_and_retries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _resolve_public_ip(monkeypatch)
+    responses = [
+        FakeResponse(status_code=302, headers={"Location": "https://redirect.test/story"}),
+        FakeResponse(status_code=503),
+        FakeResponse(),
+    ]
+    monkeypatch.setattr(
+        fetcher.requests,
+        "get",
+        lambda *_args, **_kwargs: responses.pop(0),
+    )
+    monkeypatch.setattr(fetcher.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(
+        fetcher.trafilatura,
+        "bare_extraction",
+        lambda *_args, **_kwargs: SimpleNamespace(title="Title", text="Article text"),
+    )
+    limited_urls: list[str] = []
+
+    result = fetcher.fetch_article(
+        "https://example.test/story",
+        max_attempts=2,
+        retry_backoff_seconds=0,
+        request_rate_limiter=limited_urls.append,
+    )
+
+    assert result.status == "ok"
+    assert limited_urls == [
+        "https://example.test/story",
+        "https://redirect.test/story",
+        "https://redirect.test/story",
+    ]
+
+
 def test_fetch_article_reports_stream_errors_and_closes_response(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -94,14 +94,17 @@ Before the warehouse build runs, Ollama must be running on the host with the con
 `qwen3.5:4b`). The Airflow scheduler runs in Docker and reaches the host through `host.docker.internal`; on Windows,
 set `OLLAMA_HOST=0.0.0.0:11434` for the Ollama process and restart Ollama so Docker can reach it. Restrict inbound
 port `11434` in Windows Firewall to the Docker network; do not expose the unauthenticated Ollama API to the public
-internet. Set
-`DIPLOMAP_OLLAMA_URL` and `DIPLOMAP_OLLAMA_MODEL` in `.env` to override the defaults.
+internet. For two simultaneous classifications, configure `OLLAMA_NUM_PARALLEL=2` in the environment used to start
+Ollama, then restart it. This setting is on the Ollama host, not in Airflow's `.env`; parallel contexts need
+additional VRAM. Set `DIPLOMAP_OLLAMA_URL` and `DIPLOMAP_OLLAMA_MODEL` in `.env` to override the defaults.
 
 The build classifies each distinct URL with `NumSources = 1` once. Events with multiple sources or no URL are kept.
 Decisions are checkpointed in `/data/warehouse/article_relevance_cache.duckdb` and copied into the published
 warehouse as `article_relevance_cache`; completed classifications survive an interrupted build. Progress and cache
-hit counts appear in the Airflow task logs. If Ollama is unreachable, the classification task fails and the previous
-published warehouse remains in place.
+hit counts appear in the Airflow task logs. Fetching uses four workers, classification uses two, and requests are
+rate-limited per host by `DIPLOMAP_ARTICLE_FETCH_DELAY` (default one second). These worker counts can be changed with
+`DIPLOMAP_ARTICLE_FETCH_WORKERS` and `DIPLOMAP_ARTICLE_CLASSIFY_WORKERS`. If Ollama is unreachable, the
+classification task fails and the previous published warehouse remains in place.
 
 So all four DAGs must be **unpaused** (the paused ones are never started by the assets), then Wikipedia and GDELT
 triggered.

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import threading
+from threading import Barrier
 from pathlib import Path
 
 import duckdb
@@ -52,7 +54,7 @@ def test_classifies_unique_single_source_urls_and_caches_results(
         lambda *_args: None,
     )
 
-    def fake_fetch(url: str) -> ArticleFetchResult:
+    def fake_fetch(url: str, **_kwargs) -> ArticleFetchResult:
         fetched_urls.append(url)
         if url.endswith("discard"):
             return ArticleFetchResult(
@@ -88,11 +90,11 @@ def test_classifies_unique_single_source_urls_and_caches_results(
     assert summary["cache_hits"] == 0
     assert summary["url_only"] == 1
     assert summary["fetch_failures"] == 1
-    assert fetched_urls == [
+    assert sorted(fetched_urls) == [
         "https://example.test/discard",
         "https://example.test/keep",
     ]
-    assert classified_urls == fetched_urls
+    assert sorted(classified_urls) == sorted(fetched_urls)
 
     with duckdb.connect(str(build_path), read_only=True) as connection:
         assert connection.execute(
@@ -139,7 +141,7 @@ def test_reuses_persistent_cache_on_later_build(
     monkeypatch.setattr(
         warehouse_filter,
         "fetch_article",
-        lambda *_args: pytest.fail("Cached URLs must not be fetched again"),
+        lambda *_args, **_kwargs: pytest.fail("Cached URLs must not be fetched again"),
     )
     monkeypatch.setattr(
         warehouse_filter,
@@ -173,7 +175,7 @@ def test_resumes_completed_classifications_after_interruption(
     monkeypatch.setattr(
         warehouse_filter,
         "fetch_article",
-        lambda url: ArticleFetchResult(
+        lambda url, **_kwargs: ArticleFetchResult(
             requested_url=url,
             final_url=url,
             status="ok",
@@ -200,6 +202,8 @@ def test_resumes_completed_classifications_after_interruption(
             database_path=build_path,
             cache_database_path=cache_path,
             fetch_delay_seconds=0,
+            fetch_workers=1,
+            classification_workers=1,
         )
 
     with duckdb.connect(str(cache_path), read_only=True) as connection:
@@ -223,6 +227,8 @@ def test_resumes_completed_classifications_after_interruption(
         database_path=build_path,
         cache_database_path=cache_path,
         fetch_delay_seconds=0,
+        fetch_workers=1,
+        classification_workers=1,
     )
 
     assert summary["cache_hits"] == 1
@@ -249,7 +255,9 @@ def test_unavailable_ollama_fails_before_fetching_or_classifying(
     monkeypatch.setattr(
         warehouse_filter,
         "fetch_article",
-        lambda *_args: pytest.fail("Fetching must not start when Ollama is offline"),
+        lambda *_args, **_kwargs: pytest.fail(
+            "Fetching must not start when Ollama is offline"
+        ),
     )
     monkeypatch.setattr(
         warehouse_filter,
@@ -268,3 +276,119 @@ def test_unavailable_ollama_fails_before_fetching_or_classifying(
         assert connection.execute(
             "SELECT count(*) FROM article_relevance_cache"
         ).fetchone()[0] == 0
+
+
+def test_fetch_and_classification_run_concurrently_with_one_cache_writer(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    build_path = tmp_path / "build.duckdb"
+    cache_path = tmp_path / "article_relevance_cache.duckdb"
+    with duckdb.connect(str(build_path)) as connection:
+        connection.execute(
+            "CREATE TABLE stg_gdelt_event (source_url VARCHAR, num_sources INTEGER)"
+        )
+        connection.execute(
+            """
+            INSERT INTO stg_gdelt_event VALUES
+                ('https://first.example/story', 1),
+                ('https://second.example/story', 1)
+            """
+        )
+
+    monkeypatch.setattr(
+        warehouse_filter,
+        "check_model_available",
+        lambda *_args: None,
+    )
+    fetch_barrier = Barrier(2)
+    classify_barrier = Barrier(2)
+    active_fetches = 0
+    max_active_fetches = 0
+    active_classifications = 0
+    max_active_classifications = 0
+    lock = threading.Lock()
+    cache_writer_threads: list[int] = []
+    main_thread = threading.get_ident()
+
+    def fake_fetch(url: str, **_kwargs) -> ArticleFetchResult:
+        nonlocal active_fetches, max_active_fetches
+        with lock:
+            active_fetches += 1
+            max_active_fetches = max(max_active_fetches, active_fetches)
+        try:
+            fetch_barrier.wait(timeout=5)
+        finally:
+            with lock:
+                active_fetches -= 1
+        return ArticleFetchResult(
+            requested_url=url,
+            final_url=url,
+            status="ok",
+            title="Story",
+            text="Article text. " * 30,
+        )
+
+    def fake_classify(**_kwargs) -> Classification:
+        nonlocal active_classifications, max_active_classifications
+        with lock:
+            active_classifications += 1
+            max_active_classifications = max(
+                max_active_classifications,
+                active_classifications,
+            )
+        try:
+            classify_barrier.wait(timeout=5)
+        finally:
+            with lock:
+                active_classifications -= 1
+        return Classification("keep")
+
+    real_store_cache_row = warehouse_filter._store_cache_row
+
+    def tracked_store_cache_row(connection, row) -> None:
+        cache_writer_threads.append(threading.get_ident())
+        real_store_cache_row(connection, row)
+
+    monkeypatch.setattr(warehouse_filter, "fetch_article", fake_fetch)
+    monkeypatch.setattr(warehouse_filter, "classify_article", fake_classify)
+    monkeypatch.setattr(
+        warehouse_filter,
+        "_store_cache_row",
+        tracked_store_cache_row,
+    )
+
+    summary = warehouse_filter.classify_staging_articles(
+        database_path=build_path,
+        cache_database_path=cache_path,
+        fetch_delay_seconds=0,
+        fetch_workers=2,
+        classification_workers=2,
+    )
+
+    assert summary["new_classifications"] == 2
+    assert max_active_fetches == 2
+    assert max_active_classifications == 2
+    assert cache_writer_threads == [main_thread, main_thread]
+
+
+def test_domain_request_limiter_spaces_requests_per_hostname(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = [0.0]
+    sleeps: list[float] = []
+
+    def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        now[0] += seconds
+
+    monkeypatch.setattr(warehouse_filter.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(warehouse_filter.time, "sleep", fake_sleep)
+    limiter = warehouse_filter._DomainRequestRateLimiter(interval_seconds=1.0)
+
+    limiter.wait("https://news.example/first")
+    now[0] += 0.25
+    limiter.wait("https://news.example/second")
+    limiter.wait("https://other.example/story")
+
+    assert sleeps == pytest.approx([0.75])

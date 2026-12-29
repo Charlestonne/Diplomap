@@ -132,6 +132,8 @@ with DAG(
 
         from ingestion.article_relevance.warehouse_filter import (
             DEFAULT_CACHE_DATABASE,
+            DEFAULT_CLASSIFICATION_WORKERS,
+            DEFAULT_FETCH_WORKERS,
             classify_staging_articles,
         )
 
@@ -145,6 +147,18 @@ with DAG(
             model=os.environ.get("DIPLOMAP_OLLAMA_MODEL", "qwen3.5:4b"),
             fetch_delay_seconds=float(
                 os.environ.get("DIPLOMAP_ARTICLE_FETCH_DELAY", "1.0")
+            ),
+            fetch_workers=int(
+                os.environ.get(
+                    "DIPLOMAP_ARTICLE_FETCH_WORKERS",
+                    str(DEFAULT_FETCH_WORKERS),
+                )
+            ),
+            classification_workers=int(
+                os.environ.get(
+                    "DIPLOMAP_ARTICLE_CLASSIFY_WORKERS",
+                    str(DEFAULT_CLASSIFICATION_WORKERS),
+                )
             ),
         )
         print(f"Article relevance summary: {summary}")

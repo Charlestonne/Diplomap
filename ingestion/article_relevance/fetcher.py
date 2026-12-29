@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import socket
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import urljoin, urlsplit
@@ -68,8 +69,11 @@ def _get_with_retries(
     timeout: tuple[float, float],
     max_attempts: int,
     retry_backoff_seconds: float,
+    request_rate_limiter: Callable[[str], None] | None,
 ) -> requests.Response:
     for attempt in range(max_attempts):
+        if request_rate_limiter is not None:
+            request_rate_limiter(url)
         try:
             response = requests.get(
                 url,
@@ -161,6 +165,7 @@ def fetch_article(
     max_redirects: int = DEFAULT_MAX_REDIRECTS,
     max_attempts: int = DEFAULT_MAX_ATTEMPTS,
     retry_backoff_seconds: float = DEFAULT_RETRY_BACKOFF_SECONDS,
+    request_rate_limiter: Callable[[str], None] | None = None,
 ) -> ArticleFetchResult:
     """Fetch a public HTML page and return its extracted title and main text.
 
@@ -201,6 +206,7 @@ def fetch_article(
                 timeout=timeout,
                 max_attempts=max_attempts,
                 retry_backoff_seconds=retry_backoff_seconds,
+                request_rate_limiter=request_rate_limiter,
             )
         except requests.RequestException as error:
             return _failure(

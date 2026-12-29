@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import logging
 import time
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from pathlib import Path
+from threading import Lock
+from urllib.parse import urlsplit
 
 import duckdb
 
@@ -13,16 +16,19 @@ from ingestion.article_relevance.classifier import (
     DEFAULT_OLLAMA_URL,
     PROMPT_VERSION,
     ArticleContext,
+    Classification,
     check_model_available,
     classify_article,
     has_usable_article_text,
 )
-from ingestion.article_relevance.fetcher import fetch_article
+from ingestion.article_relevance.fetcher import ArticleFetchResult, fetch_article
 
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_CACHE_DATABASE = Path("/data/warehouse/article_relevance_cache.duckdb")
+DEFAULT_FETCH_WORKERS = 4
+DEFAULT_CLASSIFICATION_WORKERS = 2
 PROGRESS_INTERVAL = 25
 
 CACHE_TABLE_DDL = """
@@ -40,6 +46,56 @@ CREATE TABLE IF NOT EXISTS article_relevance_cache (
     PRIMARY KEY (url_key, model, prompt_version)
 )
 """
+
+
+class _DomainRequestRateLimiter:
+    def __init__(self, interval_seconds: float) -> None:
+        self._interval_seconds = interval_seconds
+        self._guard = Lock()
+        self._locks: dict[str, Lock] = {}
+        self._last_request: dict[str, float] = {}
+
+    def wait(self, url: str) -> None:
+        try:
+            hostname = urlsplit(url).hostname
+        except ValueError:
+            hostname = None
+        if not hostname:
+            return
+
+        hostname = hostname.casefold().rstrip(".")
+        with self._guard:
+            host_lock = self._locks.setdefault(hostname, Lock())
+
+        with host_lock:
+            previous_request = self._last_request.get(hostname)
+            if previous_request is not None:
+                remaining = self._interval_seconds - (
+                    time.monotonic() - previous_request
+                )
+                if remaining > 0:
+                    time.sleep(remaining)
+            self._last_request[hostname] = time.monotonic()
+
+
+def _fetch_with_timing(
+    url: str,
+    request_rate_limiter: _DomainRequestRateLimiter,
+) -> tuple[ArticleFetchResult, float]:
+    started_at = time.perf_counter()
+    result = fetch_article(url, request_rate_limiter=request_rate_limiter.wait)
+    return result, time.perf_counter() - started_at
+
+
+def _classify_with_timing(
+    *,
+    base_url: str,
+    model: str,
+    article: ArticleContext,
+) -> tuple[Classification, float]:
+    started_at = time.perf_counter()
+    result = classify_article(base_url=base_url, model=model, article=article)
+    return result, time.perf_counter() - started_at
 
 
 def _cache_key(source_url: str) -> str:
@@ -142,7 +198,9 @@ def classify_staging_articles(
     base_url: str = DEFAULT_OLLAMA_URL,
     model: str = DEFAULT_MODEL,
     fetch_delay_seconds: float = 1.0,
-) -> dict[str, int | str]:
+    fetch_workers: int = DEFAULT_FETCH_WORKERS,
+    classification_workers: int = DEFAULT_CLASSIFICATION_WORKERS,
+) -> dict[str, int | float | str]:
     """Classify uncached, single-source URLs from stg_gdelt_event.
 
     Completed decisions are committed to the persistent cache immediately, so
@@ -150,6 +208,10 @@ def classify_staging_articles(
     """
     if fetch_delay_seconds < 0:
         raise ValueError("fetch_delay_seconds must be non-negative")
+    if fetch_workers < 1:
+        raise ValueError("fetch_workers must be at least 1")
+    if classification_workers < 1:
+        raise ValueError("classification_workers must be at least 1")
     if not database_path.is_file():
         raise FileNotFoundError(f"Build warehouse does not exist: {database_path}")
 
@@ -200,6 +262,13 @@ def classify_staging_articles(
             cached_count,
             pending_count,
         )
+        logger.info(
+            "Article relevance workers: %d fetch, %d classify; "
+            "%.2fs minimum interval per hostname.",
+            fetch_workers,
+            classification_workers,
+            fetch_delay_seconds,
+        )
         if eligible_count:
             check_model_available(base_url, model)
 
@@ -213,72 +282,167 @@ def classify_staging_articles(
                 cursor = connection.execute(
                     "SELECT url_key FROM article_relevance_work ORDER BY url_key"
                 )
-                while row := cursor.fetchone():
-                    if classified and fetch_delay_seconds:
-                        time.sleep(fetch_delay_seconds)
-                    url = row[0]
-                    fetched = fetch_article(url)
-                    usable_text = (
-                        fetched.status == "ok"
-                        and has_usable_article_text(fetched.text)
-                    )
-                    if usable_text:
-                        article = ArticleContext(
-                            source_url=url,
-                            title=fetched.title,
-                            text=fetched.text or "",
-                        )
-                        basis = "full_text"
-                    else:
-                        article = ArticleContext(
-                            source_url=url,
-                            title=None,
-                            text="",
-                        )
-                        basis = "url_only"
-                        url_only += 1
-                    if fetched.status != "ok":
-                        fetch_failures += 1
+                fetching: dict[Future[tuple[ArticleFetchResult, float]], str] = {}
+                classifying: dict[
+                    Future[tuple[Classification, float]],
+                    tuple[str, str, ArticleFetchResult],
+                ] = {}
+                request_rate_limiter = _DomainRequestRateLimiter(
+                    fetch_delay_seconds
+                )
+                exhausted = False
+                first_error: Exception | None = None
+                max_in_flight = fetch_workers + classification_workers
+                fetch_seconds = 0.0
+                classification_seconds = 0.0
+                cache_seconds = 0.0
+                fetch_count = 0
+                processing_started_at = time.perf_counter()
 
-                    result = classify_article(
-                        base_url=base_url,
-                        model=model,
-                        article=article,
-                    )
-                    _store_cache_row(
-                        cache_connection,
-                        (
-                            _cache_key(url),
-                            url,
-                            model,
-                            PROMPT_VERSION,
-                            result.decision,
-                            basis,
-                            fetched.status,
-                            fetched.http_status,
-                            fetched.final_url,
-                        ),
-                    )
-                    classified += 1
-                    if result.decision == "discard":
-                        discarded += 1
-                    else:
-                        kept += 1
-
-                    if (
-                        classified % PROGRESS_INTERVAL == 0
-                        or classified == pending_count
+                with ThreadPoolExecutor(
+                    max_workers=fetch_workers,
+                    thread_name_prefix="article-fetch",
+                ) as fetch_executor, ThreadPoolExecutor(
+                    max_workers=classification_workers,
+                    thread_name_prefix="article-classify",
+                ) as classify_executor:
+                    while (
+                        fetching
+                        or classifying
+                        or (not exhausted and first_error is None)
                     ):
-                        logger.info(
-                            "Article relevance progress: %d/%d new URLs; "
-                            "%d kept, %d discarded, %d URL-only, %d fetch failures.",
-                            classified,
-                            pending_count,
-                            kept,
-                            discarded,
-                            url_only,
-                            fetch_failures,
+                        if first_error is None:
+                            while (
+                                len(fetching) < fetch_workers
+                                and len(fetching) + len(classifying) < max_in_flight
+                                and not exhausted
+                            ):
+                                row = cursor.fetchone()
+                                if row is None:
+                                    exhausted = True
+                                    break
+                                url = row[0]
+                                future = fetch_executor.submit(
+                                    _fetch_with_timing,
+                                    url,
+                                    request_rate_limiter,
+                                )
+                                fetching[future] = url
+
+                        pending_futures = tuple(fetching) + tuple(classifying)
+                        if not pending_futures:
+                            break
+                        completed_futures, _ = wait(
+                            pending_futures,
+                            return_when=FIRST_COMPLETED,
                         )
+
+                        for future in completed_futures:
+                            if future in fetching:
+                                url = fetching.pop(future)
+                                try:
+                                    fetched, elapsed = future.result()
+                                except Exception as error:
+                                    if first_error is None:
+                                        first_error = error
+                                    continue
+
+                                fetch_count += 1
+                                fetch_seconds += elapsed
+                                usable_text = (
+                                    fetched.status == "ok"
+                                    and has_usable_article_text(fetched.text)
+                                )
+                                if usable_text:
+                                    article = ArticleContext(
+                                        source_url=url,
+                                        title=fetched.title,
+                                        text=fetched.text or "",
+                                    )
+                                    basis = "full_text"
+                                else:
+                                    article = ArticleContext(
+                                        source_url=url,
+                                        title=None,
+                                        text="",
+                                    )
+                                    basis = "url_only"
+                                    url_only += 1
+                                if fetched.status != "ok":
+                                    fetch_failures += 1
+
+                                if first_error is None:
+                                    classify_future = classify_executor.submit(
+                                        _classify_with_timing,
+                                        base_url=base_url,
+                                        model=model,
+                                        article=article,
+                                    )
+                                    classifying[classify_future] = (
+                                        url,
+                                        basis,
+                                        fetched,
+                                    )
+                                continue
+
+                            url, basis, fetched = classifying.pop(future)
+                            try:
+                                result, elapsed = future.result()
+                            except Exception as error:
+                                if first_error is None:
+                                    first_error = error
+                                continue
+
+                            classification_seconds += elapsed
+                            cache_started_at = time.perf_counter()
+                            _store_cache_row(
+                                cache_connection,
+                                (
+                                    _cache_key(url),
+                                    url,
+                                    model,
+                                    PROMPT_VERSION,
+                                    result.decision,
+                                    basis,
+                                    fetched.status,
+                                    fetched.http_status,
+                                    fetched.final_url,
+                                ),
+                            )
+                            cache_seconds += time.perf_counter() - cache_started_at
+                            classified += 1
+                            if result.decision == "discard":
+                                discarded += 1
+                            else:
+                                kept += 1
+
+                            if (
+                                classified % PROGRESS_INTERVAL == 0
+                                or classified == pending_count
+                            ):
+                                elapsed_total = max(
+                                    time.perf_counter() - processing_started_at,
+                                    0.001,
+                                )
+                                logger.info(
+                                    "Article relevance progress: %d/%d new URLs; "
+                                    "%d kept, %d discarded, %d URL-only, "
+                                    "%d fetch failures; %.1f URLs/min; "
+                                    "avg fetch/limit %.2fs, LLM %.2fs, cache %.3fs.",
+                                    classified,
+                                    pending_count,
+                                    kept,
+                                    discarded,
+                                    url_only,
+                                    fetch_failures,
+                                    classified * 60 / elapsed_total,
+                                    fetch_seconds / fetch_count if fetch_count else 0,
+                                    classification_seconds / classified,
+                                    cache_seconds / classified,
+                                )
+
+                if first_error is not None:
+                    raise first_error
 
     copied = _copy_active_cache_to_build(
         database_path=database_path,
@@ -291,7 +455,7 @@ def classify_staging_articles(
             f"{eligible_count} eligible URLs, {copied} active cached decisions."
         )
 
-    summary: dict[str, int | str] = {
+    summary: dict[str, int | float | str] = {
         "eligible_urls": eligible_count,
         "cache_hits": cached_count,
         "new_classifications": classified,
@@ -300,6 +464,11 @@ def classify_staging_articles(
         "url_only": url_only,
         "fetch_failures": fetch_failures,
         "active_cache_rows": copied,
+        "fetch_seconds": round(fetch_seconds, 3) if pending_count else 0.0,
+        "classification_seconds": (
+            round(classification_seconds, 3) if pending_count else 0.0
+        ),
+        "cache_seconds": round(cache_seconds, 3) if pending_count else 0.0,
         "model": model,
         "prompt_version": PROMPT_VERSION,
     }

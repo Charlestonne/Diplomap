@@ -62,10 +62,19 @@ environment; defaults are `http://host.docker.internal:11434` and
 `qwen3.5:4b`. The host's Ollama API must be reachable from Docker. If Ollama is
 unavailable, the task fails before the new warehouse is published.
 
+The warehouse classifier runs four bounded article-fetch workers and two
+classification workers by default. Fetch requests are spaced per hostname by
+`DIPLOMAP_ARTICLE_FETCH_DELAY` (one second by default), including redirects and
+retries. Tune the worker counts with `DIPLOMAP_ARTICLE_FETCH_WORKERS` and
+`DIPLOMAP_ARTICLE_CLASSIFY_WORKERS`. To allow two concurrent requests, set
+`OLLAMA_NUM_PARALLEL=2` in the environment of the host Ollama process and
+restart Ollama. This uses additional VRAM for the parallel context.
+
 The persistent checkpoint database is
 `/data/warehouse/article_relevance_cache.duckdb`. It stores one record per
 URL, model, and prompt version: the `keep`/`discard` decision, whether it was
 based on article text or URL alone, fetch status, final URL, and classification
 timestamp. Article text is not stored. The build publishes the active cache
 snapshot as `article_relevance_cache`. Airflow logs report eligible URL count,
-cache hits, classification progress, and final decision totals.
+cache hits, classification progress, fetch/LLM/cache timings, and final decision
+totals.
