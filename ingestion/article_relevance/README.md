@@ -57,6 +57,15 @@ classified. Events with multiple sources and events without a usable URL are
 kept. The fact table excludes an event only when its cached URL decision is
 `discard`.
 
+Before classification, the build scopes GDELT events to visitor-host country
+pairs present in validated `fact_visit` data. Actor order may be either
+direction; the scope is pair-based and does not restrict event dates to visit windows.
+Events outside that pair scope are removed from the build's staged GDELT table,
+but remain available in the raw GDELT staging data for a future rebuild.
+Visits must start and end between 2024-12-17 and 2025-03-14. GDELT staging
+covers 2024-12-02 through 2025-03-29 so the 15-day pre- and post-visit windows
+are available.
+
 The scheduler reads `DIPLOMAP_OLLAMA_URL` and `DIPLOMAP_OLLAMA_MODEL` from its
 environment; defaults are `http://host.docker.internal:11434` and
 `qwen3.5:4b`. The host's Ollama API must be reachable from Docker. If Ollama is

@@ -40,7 +40,7 @@ INSERT INTO dim_event_type (
     (2, '190', 'Use conventional military force, not specified below', '19', 4, FALSE);
 INSERT INTO dim_date
 SELECT CAST(d AS DATE), year(d), month(d), week(d), day(d)
-FROM generate_series(DATE '2024-12-17', DATE '2025-07-15', INTERVAL 1 DAY) AS t(d);
+FROM generate_series(DATE '2024-12-02', DATE '2025-03-29', INTERVAL 1 DAY) AS t(d);
 """
 
 # One event per (pair, day) of every PRE and POST window; the pair is stored in the visit direction.

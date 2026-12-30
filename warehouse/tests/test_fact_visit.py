@@ -26,7 +26,7 @@ INSERT INTO dim_country (country_key, country_name, iso3_code, fips_code, cameo_
     (3, 'Germany', 'DEU', 'GM', 'DEU', 'Europe');
 INSERT INTO dim_date
 SELECT CAST(d AS DATE), year(d), month(d), week(d), day(d)
-FROM generate_series(DATE '2024-12-17', DATE '2025-07-15', INTERVAL 1 DAY) AS t(d);
+FROM generate_series(DATE '2024-12-02', DATE '2025-03-29', INTERVAL 1 DAY) AS t(d);
 -- Q1: President of France until 2025-03-13, then Chancellor of Germany.
 INSERT INTO dim_leader VALUES
     (10, 'Q1', 'Leader A', 'President',  1, DATE '2020-01-01', DATE '2025-03-13'),
@@ -46,6 +46,7 @@ INSERT INTO stg_visit VALUES
     ('Q1', 'JPN', DATE '2025-02-10', DATE '2025-02-12', NULL, NULL, 100, 1),  -- unknown flags are accepted
     ('Q1', 'JPN', DATE '2025-03-13', DATE '2025-03-13', FALSE, FALSE, 100, 1),  -- last day of version 10
     ('Q1', 'JPN', DATE '2025-03-14', DATE '2025-03-14', FALSE, FALSE, 100, 1),  -- last day of analysis period
+    ('Q1', 'JPN', DATE '2025-03-14', DATE '2025-03-15', FALSE, FALSE, 100, 2),  -- end after analysis period
     -- one broken row per rule
     ('Q9', 'JPN', DATE '2025-02-10', DATE '2025-02-11', FALSE, FALSE, 100, 1),     -- visit_01
     ('Q1', 'XXX', DATE '2025-02-10', DATE '2025-02-11', FALSE, FALSE, 100, 1),     -- visit_02
@@ -91,7 +92,7 @@ def test_each_broken_visit_is_quarantined_under_its_rule():
         "visit_02_host_unknown": 1,
         "visit_03_same_country": 1,
         "visit_04_dates_invalid": 1,
-        "visit_05_out_of_scope": 2,
+        "visit_05_out_of_scope": 3,
         "visit_06_field_missing": 1,
         "visit_07_duplicate": 1,
     }
@@ -131,7 +132,7 @@ INSERT INTO dim_leader VALUES
     (4, 'Q100004', 'Sample Leader D', 'President', 4, DATE '2025-01-20', NULL);
 INSERT INTO dim_date
 SELECT CAST(d AS DATE), year(d), month(d), week(d), day(d)
-FROM generate_series(DATE '2024-12-17', DATE '2025-07-15', INTERVAL 1 DAY) AS t(d);
+FROM generate_series(DATE '2024-12-02', DATE '2025-03-29', INTERVAL 1 DAY) AS t(d);
 """
 # wiki_page_id of each invalid row -> the rule that must quarantine it.
 SAMPLE_INVALID = {

@@ -22,8 +22,8 @@ kept AS (
       AND Actor2CountryCode NOT IN ('WSB', 'BAG', 'GZS', 'AFR', 'ASA', 'BLK', 'CRB', 'CAU', 'CFR', 'CAS', 'CEU', 'EIN', 'EAF', 'EEU',
                                     'EUR', 'LAM', 'MEA', 'MDT', 'NAF', 'NMR', 'PGS', 'SCN', 'SAM', 'SAS', 'SEA', 'SAF', 'WAF', 'WST',
                                     'ANT', 'ALA', 'GUF', 'GLP', 'MTQ', 'NFK')
-      -- R2: reference date = Day; inside the study period (visit windows, ±15 days around Jan-Jun 2025);
-      AND event_date BETWEEN DATE '2024-12-17' AND DATE '2025-07-15'
+      -- R2: cover the full 15-day windows around visits from the configured analysis period.
+      AND event_date BETWEEN DATE '2024-12-02' AND DATE '2025-03-29'
       AND date_diff('day', event_date, date_added::DATE) BETWEEN 0 AND 30 -- Only events reported after they happened are kept; the 30-day limit is arbitrary.
       -- R3: noise filter.
       AND NumMentions >= 2

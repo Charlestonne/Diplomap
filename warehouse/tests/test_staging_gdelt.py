@@ -34,8 +34,8 @@ CASES = {
     2: dict(Actor2CountryCode=None),                       # R1 missing country
     3: dict(Actor2CountryCode="EUR"),                      # R1 region code
     4: dict(Actor2CountryCode="FRA"),                      # R1 same country
-    5: dict(Day=20241216, DATEADDED=20241216120000),       # R2 before the period
-    6: dict(Day=20250716, DATEADDED=20250716120000),       # R2 after the period
+    5: dict(Day=20241201, DATEADDED=20241201120000),       # R2 before the 15-day window
+    6: dict(Day=20250330, DATEADDED=20250330120000),       # R2 after the 15-day window
     7: dict(DATEADDED=20250210120000),                     # R2 reported 31 days late
     8: dict(NumMentions=1),                                # R3 single mention
     9: dict(DATEADDED=20250110121500),                     # R4 same action, pair, article, reported later
@@ -48,6 +48,8 @@ CASES = {
     # R5 before R4: same action, pair and article as event 1 and reported earlier, but non-state. Dropped by R5,
     # so it cannot make event 1 a copy.
     16: dict(DATEADDED=20250110110000, Actor1Type1Code="REB"),
+    17: dict(Day=20241202, DATEADDED=20241202120000),      # R2 lower boundary, kept
+    18: dict(Day=20250329, DATEADDED=20250329120000),      # R2 upper boundary, kept
 }
 
 
@@ -69,7 +71,7 @@ def test_rules_keep_and_drop_the_right_events():
 
     kept = [r[0] for r in connection.execute(
         "SELECT gdelt_event_id FROM stg_gdelt_event ORDER BY 1").fetchall()]
-    assert kept == [1, 10, 11, 12]
+    assert kept == [1, 10, 11, 12, 17, 18]
 
 
 def test_context_columns_are_carried_through():

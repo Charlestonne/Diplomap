@@ -30,7 +30,7 @@ VALID = dict(
 )
 BROKEN = {  # id -> (rule expected, column replacements)
     2: ("gdelt_02_id_duplicate", "1 AS gdelt_event_id, TIMESTAMP '2025-01-10 12:15:00' AS date_added"),
-    3: ("gdelt_03_date_out_of_range", "DATE '2025-08-01' AS event_date"),
+    3: ("gdelt_03_date_out_of_range", "DATE '2025-03-30' AS event_date"),
     4: ("gdelt_04_country_invalid", "'FR' AS actor2_country_code"),
     5: ("gdelt_05_event_code_invalid", "'190' AS event_code"),
     6: ("gdelt_06_quad_class_invalid", "5 AS quad_class"),
