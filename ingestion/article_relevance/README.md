@@ -20,8 +20,10 @@ international-relations angle or the article is ambiguous, keep it.
 When fetching fails, the model receives only the URL and may discard it only
 when the URL makes an unrelated subject unmistakable; vague or ambiguous URLs
 default to `keep`. Successfully fetched but incomplete or blocked article text
-also switches to this URL-only classification. Malformed model responses
-default to `keep`.
+also switches to this URL-only classification: fewer than 250 characters, or
+a marker of a bot check (captcha, "verify you are human", "unusual traffic"...)
+or of a paywall ("subscribe to continue reading", "already a subscriber",
+"réservé aux abonnés"...). Malformed model responses default to `keep`.
 
 The downloader retries transient request failures and HTTP 408, 425, 429, and
 5xx responses up to three times with a short exponential delay. Permanent
@@ -55,16 +57,23 @@ The warehouse build uses the same classifier once the production tables are
 loaded (it needs `dim_country`, `fact_visit` and `stg_gdelt_mention`). Only the
 events that fall in a visit window are judged, whatever their number of
 sources: the visitor-host pair in either direction, dated in the PRE or POST
-window, as in `v_visit_event`. Each event gets up to three articles, listed in
-`event_article`: its `SOURCEURL` first, then the articles of
-`stg_gdelt_mention` from the oldest, one per outlet. A URL shared by several
-events is classified once. `DIPLOMAP_ARTICLE_MAX_PER_EVENT` changes the cap.
+window, as in `v_visit_event`. Each event has up to three candidate articles,
+listed in `event_article`: its `SOURCEURL` first, then the articles of
+`stg_gdelt_mention` from the oldest, one per outlet.
+`DIPLOMAP_ARTICLE_MAX_PER_EVENT` changes the cap.
 
-`event_relevance` holds one decision per event, from the decisions of its
-articles. A decision read from the article text outranks one guessed from the
-URL alone: one full-text `keep` keeps the event; otherwise one full-text
-`discard` discards it; with URL-only decisions, the event is discarded only when
-every article is. The table also records how many articles fell in each case.
+The candidates are tried in rounds. Round 1 classifies the first article of
+every event; round 2 the second article of the events whose first page gave no
+usable text (fetch error, captcha, paywall, text too short), and so on. The
+first article whose text could be read decides the event alone, and the
+articles after it are not fetched. A URL shared by several events is
+classified once, so a later build resumes from the cache: an article already
+known as unreadable sends the event straight to the next one.
+
+`event_relevance` holds one decision per event, with the number of articles
+tried, how many of them could not be read, and the rank of the article that
+decided. When no page could be read, the URL-only decisions of all the
+articles apply: the event is discarded only when every article is.
 The fact table excludes an event only when its event decision is `discard`;
 events without any article and events outside every visit window are kept
 unclassified.

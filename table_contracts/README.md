@@ -39,16 +39,17 @@ The local LLM judges the events of the visit windows on their articles; `fact_gd
 | Question | Decision |
 | --- | --- |
 | Events judged | Those of a visit window, attributed as in `v_visit_event`, whatever their number of sources. |
-| Articles per event | Up to 3: the `SOURCEURL`, then the web mentions from the oldest, one per outlet. |
+| Articles per event | Up to 3 candidates: the `SOURCEURL`, then the web mentions from the oldest, one per outlet. |
+| Blocked pages | A page without usable text (error, captcha, paywall) passes to the next candidate. |
 | What the model reads | Title and lead (first 1,000 characters); the URL alone when the page cannot be read. |
-| Event decision | A full-text decision outranks a URL-only one; with URLs only, discard only when every article is discarded. |
+| Event decision | The first readable article decides; with no readable page, discard only when every URL-only decision is discard. |
 | Events without a decision | Kept (no article to read, or outside every visit window). |
 
 | Measure (published warehouse, 2026-12-30) | Value |
 | --- | ---: |
 | Events of the visit windows | 64,295 |
-| Event-article pairs (cap of 3) | 91,270 |
-| Distinct URLs to classify | 39,341 |
+| Candidate event-article pairs (cap of 3) | 91,270 |
+| Distinct candidate URLs (upper bound of the URLs fetched) | 39,341 |
 
 ## Visits and KPIs (P4)
 

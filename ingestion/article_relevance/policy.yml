@@ -17,7 +17,7 @@ routing:
   event_in_a_visit_window:
     label: classify_article
     fetch_article: true
-    articles: SOURCEURL, then the oldest GDELT Mentions articles, one per outlet, up to three per event.
+    articles: SOURCEURL, then the oldest GDELT Mentions articles, one per outlet, up to three per event; the first readable one decides.
   event_outside_every_visit_window:
     label: uncertain
     fetch_article: false

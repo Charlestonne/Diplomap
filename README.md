@@ -99,11 +99,12 @@ Ollama, then restart it. This setting is on the Ollama host, not in Airflow's `.
 additional VRAM. Set `DIPLOMAP_OLLAMA_URL` and `DIPLOMAP_OLLAMA_MODEL` in `.env` to override the defaults.
 
 The build judges the events that fall in a visit window (the KPIs only read those), whatever their number of sources.
-Each event gets up to three articles (`event_article`): its `SOURCEURL`, then the oldest articles of `stg_gdelt_mention`,
-one per outlet (`DIPLOMAP_ARTICLE_MAX_PER_EVENT` changes the cap). Each distinct URL is classified once, and
-`event_relevance` turns the article decisions into one per event: a decision read from the text outranks one guessed
-from the URL, and with URLs only the event is discarded only when every article is. The fact table drops the events
-decided `discard`; events without any article or outside every visit window are kept unclassified.
+Each event has up to three candidate articles (`event_article`): its `SOURCEURL`, then the oldest articles of
+`stg_gdelt_mention`, one per outlet (`DIPLOMAP_ARTICLE_MAX_PER_EVENT` changes the cap). They are tried in that order:
+when a page gives no usable text (error, captcha, paywall), the next article is tried, and the first readable one
+decides the event (`event_relevance`). Only when no page can be read is the event judged on its URLs, and then
+discarded only when every article is. Each distinct URL is classified once. The fact table drops the events decided
+`discard`; events without any article or outside every visit window are kept unclassified.
 Decisions are checkpointed in `/data/warehouse/article_relevance_cache.duckdb` and copied into the published
 warehouse as `article_relevance_cache`; completed classifications survive an interrupted build. Progress and cache
 hit counts appear in the Airflow task logs. Fetching uses four workers, classification uses two, and pending URLs are

@@ -1,7 +1,7 @@
 name: event_article
 type: table
 layer: staging
-grain: One row per (GDELT event of a visit window, article chosen to judge it).
+grain: One row per (GDELT event of a visit window, candidate article to judge it).
 description: >
   The articles the LLM reads to judge each event, built by EVENT_ARTICLE_SQL of
   ingestion/article_relevance/warehouse_filter.py before the classification.
@@ -11,7 +11,7 @@ columns:
   - {name: gdelt_event_id, type: BIGINT, nullable: false, description: Event (stg_gdelt_event).}
   - {name: url_key, type: VARCHAR, nullable: false, description: Article URL with surrounding blanks removed; joins article_relevance_cache.url_key.}
   - {name: outlet, type: VARCHAR, nullable: false, description: "Outlet of the article: MentionSourceName, or for a SOURCEURL without a matching mention its host without www."}
-  - {name: article_rank, type: BIGINT, nullable: false, description: "1 for the SOURCEURL, then the mentions from the oldest; at most DIPLOMAP_ARTICLE_MAX_PER_EVENT (default 3)."}
+  - {name: article_rank, type: BIGINT, nullable: false, description: "Order in which the articles are tried: 1 for the SOURCEURL, then the mentions from the oldest; at most DIPLOMAP_ARTICLE_MAX_PER_EVENT (default 3)."}
 business_rules:
   - Only the events of a visit window are listed, attributed as in v_visit_event (visitor-host pair in either direction, date in the PRE or POST window), whatever their number of sources.
   - The SOURCEURL comes first; when it is also a mention it is listed once, with the outlet of that mention.

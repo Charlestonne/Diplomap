@@ -21,7 +21,9 @@ columns:
   - {name: classified_at, type: TIMESTAMP, nullable: false, description: When the decision was stored.}
 business_rules:
   - A URL shared by several events is classified once; each event reads its decision through event_article.
-  - The text is used only when the extraction gives at least 250 characters without a blocking marker (access denied, 403 forbidden...); otherwise the decision is url_only, even when fetch_status is ok.
+  - Only the articles actually tried are cached; the candidates after the first readable article of an event are not fetched.
+  - An unreadable page still gets a URL-only decision; it is used only when no article of the event could be read.
+  - The text is used only when the extraction gives at least 250 characters without a marker of a block, bot check or paywall (access denied, captcha, subscribe to continue reading...); otherwise the decision is url_only, even when fetch_status is ok.
   - "With the URL alone, the model discards only when the URL unmistakably shows an unrelated subject; a vague URL is kept."
   - A malformed model answer counts as keep.
   - Decisions of another model or prompt version are not reused; the URLs are classified again.
