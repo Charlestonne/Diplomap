@@ -1,0 +1,23 @@
+name: event_relevance
+type: table
+layer: staging
+grain: One row per event of event_article.
+description: >
+  One LLM decision per event, from the decisions of its articles (EVENT_RELEVANCE_SQL of
+  ingestion/article_relevance/warehouse_filter.py). fact_gdelt.sql drops the events decided discard.
+sources: [event_article, article_relevance_cache]
+primary_key: [gdelt_event_id]
+columns:
+  - {name: gdelt_event_id, type: BIGINT, nullable: false, description: Event (stg_gdelt_event).}
+  - {name: n_articles, type: BIGINT, nullable: false, description: Articles of the event in event_article, one or more.}
+  - {name: n_full_text_keep, type: BIGINT, nullable: false, description: Articles read and kept.}
+  - {name: n_full_text_discard, type: BIGINT, nullable: false, description: Articles read and discarded.}
+  - {name: n_url_only_keep, type: BIGINT, nullable: false, description: Articles judged on the URL alone and kept.}
+  - {name: n_url_only_discard, type: BIGINT, nullable: false, description: Articles judged on the URL alone and discarded.}
+  - {name: decision, type: VARCHAR, nullable: false, description: keep or discard.}
+  - {name: decision_basis, type: VARCHAR, nullable: false, description: "full_text when at least one article was read, url_only otherwise."}
+business_rules:
+  - A decision read from the article text outranks one guessed from the URL.
+  - One full-text keep keeps the event; otherwise one full-text discard discards it.
+  - With URL-only decisions, the event is discarded only when every article is.
+  - The four counts add up to n_articles.

@@ -709,3 +709,33 @@ def test_event_decision_aggregates_its_articles(
         assert connection.execute(
             "SELECT n_articles, decision, decision_basis FROM event_relevance"
         ).fetchall() == [(len(articles), decision, basis)]
+
+
+CONTRACTS = Path(__file__).resolve().parents[3] / "table_contracts"
+
+
+def test_relevance_tables_match_their_contracts(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Columns, order and types of the three tables written by the classifier, against table_contracts/."""
+    import yaml
+
+    build_path = tmp_path / "build.duckdb"
+    _create_build_database(build_path)
+    _keep_everything(monkeypatch, [])
+    warehouse_filter.classify_staging_articles(
+        database_path=build_path,
+        cache_database_path=tmp_path / "article_relevance_cache.duckdb",
+        fetch_delay_seconds=0,
+    )
+
+    with duckdb.connect(str(build_path), read_only=True) as connection:
+        for table in ("article_relevance_cache", "event_article", "event_relevance"):
+            contract = yaml.safe_load((CONTRACTS / f"{table}.yml").read_text(encoding="utf-8"))
+            actual = connection.execute(
+                "SELECT column_name, data_type FROM information_schema.columns "
+                "WHERE table_name = ? ORDER BY ordinal_position",
+                [table],
+            ).fetchall()
+            assert actual == [(column["name"], column["type"]) for column in contract["columns"]], table

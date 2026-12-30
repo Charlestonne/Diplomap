@@ -31,6 +31,25 @@ in brackets. The rules built on them, with their options and effect on volume, a
 
 The unresolved country codes are listed for P3 in `warehouse/profiling/unresolved_country_codes.csv`.
 
+### Article relevance (LLM)
+
+The local LLM judges the events of the visit windows on their articles; `fact_gdelt_event` drops the events decided
+`discard`. Contracts: `event_article`, `article_relevance_cache`, `event_relevance`.
+
+| Question | Decision |
+| --- | --- |
+| Events judged | Those of a visit window, attributed as in `v_visit_event`, whatever their number of sources. |
+| Articles per event | Up to 3: the `SOURCEURL`, then the web mentions from the oldest, one per outlet. |
+| What the model reads | Title and lead (first 1,000 characters); the URL alone when the page cannot be read. |
+| Event decision | A full-text decision outranks a URL-only one; with URLs only, discard only when every article is discarded. |
+| Events without a decision | Kept (no article to read, or outside every visit window). |
+
+| Measure (published warehouse, 2026-12-30) | Value |
+| --- | ---: |
+| Events of the visit windows | 64,295 |
+| Event-article pairs (cap of 3) | 91,270 |
+| Distinct URLs to classify | 39,341 |
+
 ## Visits and KPIs (P4)
 
 ### C-02 decisions (2026-11-09)
