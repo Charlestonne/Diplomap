@@ -9,6 +9,7 @@ import pytest
 
 from ingestion.article_relevance import warehouse_filter
 from ingestion.article_relevance.classifier import (
+    PROMPT_VERSION,
     Classification,
     OllamaUnavailableError,
 )
@@ -171,18 +172,18 @@ def test_reuses_persistent_cache_on_later_build(
     with duckdb.connect(str(cache_path)) as connection:
         connection.execute(warehouse_filter.CACHE_TABLE_DDL)
         connection.execute(
-            """
+            f"""
             INSERT INTO article_relevance_cache (
                 url_key, source_url, model, prompt_version, decision,
                 decision_basis, fetch_status
             )
             VALUES
                 ('https://example.test/keep', 'https://example.test/keep',
-                 'qwen3.5:4b', 'article-relevance-v1', 'keep', 'full_text', 'ok'),
+                 'qwen3.5:4b', '{PROMPT_VERSION}', 'keep', 'full_text', 'ok'),
                 ('https://example.test/discard', 'https://example.test/discard',
-                 'qwen3.5:4b', 'article-relevance-v1', 'discard', 'url_only', 'http_error'),
+                 'qwen3.5:4b', '{PROMPT_VERSION}', 'discard', 'url_only', 'http_error'),
                 ('https://example.test/multiple-sources', 'https://example.test/multiple-sources',
-                 'qwen3.5:4b', 'article-relevance-v1', 'keep', 'full_text', 'ok')
+                 'qwen3.5:4b', '{PROMPT_VERSION}', 'keep', 'full_text', 'ok')
             """
         )
 

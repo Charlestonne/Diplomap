@@ -11,9 +11,12 @@ import requests
 
 DEFAULT_OLLAMA_URL = "http://localhost:11434"
 DEFAULT_MODEL = "qwen3.5:4b"
-PROMPT_VERSION = "article-relevance-v1"
+# Part of the cache key to bump whenever what the model receives changes, so that old decisions are not reused.
+PROMPT_VERSION = "article-relevance-v2"
 LABELS = {"keep", "discard"}
-ARTICLE_TEXT_LIMIT = 4_000
+# The lead of the article (title, then its first paragraphs): shorter
+# prompt that keeps each call of the local model fast.
+ARTICLE_TEXT_LIMIT = 1_000
 
 
 @dataclass(frozen=True)

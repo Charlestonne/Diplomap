@@ -44,7 +44,7 @@ writes `ingestion/article_relevance/pilot_predictions_simple.csv`, and uses
 
 Each unique URL is fetched only once per run, so the 100-row pilot with 73
 distinct URLs requires at most 73 model calls. The runner waits one second
-between URL fetches. Article text is capped at 4,000 characters and Ollama uses
+between URL fetches. Article text is capped at its first 1,000 characters (the lead) and Ollama uses
 a 4,096-token context. The summary compares predictions with the manual
 `keep`/`discard` labels and reports URL-only fallback classifications
 separately.

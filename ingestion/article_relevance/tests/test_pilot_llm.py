@@ -83,6 +83,32 @@ def test_classify_article_sends_only_url_title_and_text(
     assert sent["body"]["options"]["num_ctx"] == 4096
 
 
+def test_classify_article_sends_only_the_lead_of_a_long_article(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: dict = {}
+
+    def fake_post(url: str, **kwargs) -> FakeResponse:
+        sent["prompt"] = kwargs["json"]["messages"][1]["content"]
+        return FakeResponse({"message": {"content": '{"decision":"keep"}'}})
+
+    monkeypatch.setattr(classifier.requests, "post", fake_post)
+    lead = "L" * classifier.ARTICLE_TEXT_LIMIT
+    pilot_llm.classify_article(
+        base_url="http://localhost:11434",
+        model="qwen3.5:4b",
+        article=pilot_llm.ArticleContext(
+            source_url="https://example.test/story",
+            title="Official talks",
+            text=lead + "REST OF THE ARTICLE",
+        ),
+    )
+
+    assert lead in sent["prompt"]
+    assert "REST OF THE ARTICLE" not in sent["prompt"]
+    assert "[Article text truncated]" in sent["prompt"]
+
+
 def test_classification_without_article_text_uses_a_conservative_url_prompt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
