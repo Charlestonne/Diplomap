@@ -132,7 +132,7 @@ def test_classifies_unique_article_urls_and_caches_results(
 
     # The two events with the same URL share one classification; the event with several sources is classified too.
     assert summary["events"] == 4
-    assert summary["eligible_urls"] == 3
+    assert summary["candidate_urls"] == 3
     assert summary["new_classifications"] == 3
     assert summary["cache_hits"] == 0
     assert summary["url_only"] == 1
@@ -565,7 +565,7 @@ def test_classifies_only_events_in_a_visit_window(
         fetch_delay_seconds=0,
     )
 
-    assert summary["eligible_urls"] == 2
+    assert summary["candidate_urls"] == 2
     assert sorted(fetched_urls) == [
         "https://example.test/post-host-first",
         "https://example.test/pre",
@@ -625,11 +625,9 @@ def test_selects_source_url_then_oldest_mentions_of_distinct_outlets(
     )
 
     assert summary["event_articles"] == 3
-    assert sorted(fetched_urls) == [
-        "https://b.test/oldest",
-        "https://c.test/next",
-        "https://www.a.test/source",
-    ]
+    # The SOURCEURL could be read: the two other candidates are not fetched.
+    assert fetched_urls == ["https://www.a.test/source"]
+    assert summary["urls_by_round"] == [1, 0, 0]
     with duckdb.connect(str(build_path), read_only=True) as connection:
         assert connection.execute(
             "SELECT article_rank, outlet, url_key FROM event_article ORDER BY article_rank"
@@ -639,8 +637,8 @@ def test_selects_source_url_then_oldest_mentions_of_distinct_outlets(
             (3, "c.test", "https://c.test/next"),
         ]
         assert connection.execute(
-            "SELECT n_articles, decision, decision_basis FROM event_relevance"
-        ).fetchall() == [(3, "keep", "full_text")]
+            "SELECT n_articles_tried, decided_by_rank, decision, decision_basis FROM event_relevance"
+        ).fetchall() == [(1, 1, "keep", "full_text")]
 
 
 def test_max_articles_per_event_caps_the_selection(
@@ -676,30 +674,31 @@ def test_max_articles_per_event_caps_the_selection(
 
 
 @pytest.mark.parametrize(
-    ("articles", "decision", "basis"),
+    ("articles", "expected"),
     [
-        # One full-text keep is enough, whatever the other articles say.
-        ([("discard", "full_text"), ("keep", "full_text"), ("discard", "url_only")], "keep", "full_text"),
-        # The text outranks a guess from the URL: a full-text discard beats a URL-only keep.
-        ([("discard", "full_text"), ("keep", "url_only")], "discard", "full_text"),
-        # URLs only: one keep keeps the event; it is discarded only when every article is.
-        ([("discard", "url_only"), ("keep", "url_only")], "keep", "url_only"),
-        ([("discard", "url_only"), ("discard", "url_only")], "discard", "url_only"),
+        # The first readable article decides, even when a later one would say otherwise.
+        ([("discard", "full_text"), ("keep", "full_text")], (1, 0, 1, "discard", "full_text")),
+        # A blocked page is passed over; the next readable article decides.
+        ([("discard", "url_only"), ("keep", "full_text"), ("discard", "full_text")], (2, 1, 2, "keep", "full_text")),
+        # No page could be read: one URL-only keep keeps the event; it is discarded only when every article is.
+        ([("discard", "url_only"), ("keep", "url_only")], (2, 2, None, "keep", "url_only")),
+        ([("discard", "url_only"), ("discard", "url_only")], (2, 2, None, "discard", "url_only")),
     ],
 )
-def test_event_decision_aggregates_its_articles(
+def test_event_decision_comes_from_the_first_readable_article(
     articles: list[tuple[str, str]],
-    decision: str,
-    basis: str,
+    expected: tuple,
 ) -> None:
     with duckdb.connect(":memory:") as connection:
-        connection.execute("CREATE TABLE event_article (gdelt_event_id BIGINT, url_key VARCHAR)")
+        connection.execute(
+            "CREATE TABLE event_article (gdelt_event_id BIGINT, url_key VARCHAR, article_rank BIGINT)"
+        )
         connection.execute(
             "CREATE TABLE article_relevance_cache (url_key VARCHAR, decision VARCHAR, decision_basis VARCHAR)"
         )
-        for position, (article_decision, article_basis) in enumerate(articles):
-            url = f"https://example.test/{position}"
-            connection.execute("INSERT INTO event_article VALUES (1, ?)", [url])
+        for rank, (article_decision, article_basis) in enumerate(articles, start=1):
+            url = f"https://example.test/{rank}"
+            connection.execute("INSERT INTO event_article VALUES (1, ?, ?)", [url, rank])
             connection.execute(
                 "INSERT INTO article_relevance_cache VALUES (?, ?, ?)", [url, article_decision, article_basis]
             )
@@ -707,8 +706,126 @@ def test_event_decision_aggregates_its_articles(
         connection.execute(warehouse_filter.EVENT_RELEVANCE_SQL)
 
         assert connection.execute(
-            "SELECT n_articles, decision, decision_basis FROM event_relevance"
-        ).fetchall() == [(len(articles), decision, basis)]
+            "SELECT n_articles_tried, n_unreadable, decided_by_rank, decision, decision_basis FROM event_relevance"
+        ).fetchall() == [expected]
+
+
+def _two_candidates_per_event(path: Path, events: int) -> None:
+    """Events 1..n, each with its SOURCEURL https://source.test/<id> and one mention https://mention.test/<id>."""
+    with duckdb.connect(str(path)) as connection:
+        connection.execute("CREATE TABLE stg_gdelt_event (source_url VARCHAR, num_sources INTEGER)")
+        connection.executemany(
+            "INSERT INTO stg_gdelt_event VALUES (?, 2)",
+            [(f"https://source.test/{event}",) for event in range(1, events + 1)],
+        )
+        _add_visit_window(connection)
+        connection.executemany(
+            "INSERT INTO stg_gdelt_mention VALUES (?, TIMESTAMP '2025-01-05 12:00', 'mention.test', ?, 1)",
+            [(event, f"https://mention.test/{event}") for event in range(1, events + 1)],
+        )
+
+
+def _fetch_blocking(monkeypatch: pytest.MonkeyPatch, blocked: set[str], fetched_urls: list[str]) -> None:
+    monkeypatch.setattr(warehouse_filter, "check_model_available", lambda *_args: None)
+
+    def fake_fetch(url: str, **_kwargs) -> ArticleFetchResult:
+        fetched_urls.append(url)
+        if url in blocked:
+            return ArticleFetchResult(requested_url=url, final_url=None, status="http_error", http_status=403)
+        return ArticleFetchResult(
+            requested_url=url, final_url=url, status="ok", title="Story", text="Article text. " * 30
+        )
+
+    monkeypatch.setattr(warehouse_filter, "fetch_article", fake_fetch)
+    monkeypatch.setattr(
+        warehouse_filter,
+        "classify_article",
+        lambda **kwargs: Classification("keep" if kwargs["article"].text else "discard"),
+    )
+
+
+def test_a_blocked_page_passes_to_the_next_article(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    build_path = tmp_path / "build.duckdb"
+    _two_candidates_per_event(build_path, events=2)
+    fetched_urls: list[str] = []
+    _fetch_blocking(monkeypatch, {"https://source.test/1"}, fetched_urls)
+
+    summary = warehouse_filter.classify_staging_articles(
+        database_path=build_path,
+        cache_database_path=tmp_path / "article_relevance_cache.duckdb",
+        fetch_delay_seconds=0,
+    )
+
+    # Round 1: both SOURCEURLs; round 2: the mention of event 1 only, since event 2 was read.
+    assert summary["urls_by_round"] == [2, 1, 0]
+    assert sorted(fetched_urls) == [
+        "https://mention.test/1",
+        "https://source.test/1",
+        "https://source.test/2",
+    ]
+    with duckdb.connect(str(build_path), read_only=True) as connection:
+        assert connection.execute(
+            "SELECT gdelt_event_id, n_articles_tried, n_unreadable, decided_by_rank, decision, decision_basis "
+            "FROM event_relevance ORDER BY gdelt_event_id"
+        ).fetchall() == [
+            (1, 2, 1, 2, "keep", "full_text"),
+            (2, 1, 0, 1, "keep", "full_text"),
+        ]
+
+
+def test_url_only_decides_when_no_page_can_be_read(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    build_path = tmp_path / "build.duckdb"
+    _two_candidates_per_event(build_path, events=1)
+    fetched_urls: list[str] = []
+    _fetch_blocking(monkeypatch, {"https://source.test/1", "https://mention.test/1"}, fetched_urls)
+
+    summary = warehouse_filter.classify_staging_articles(
+        database_path=build_path,
+        cache_database_path=tmp_path / "article_relevance_cache.duckdb",
+        fetch_delay_seconds=0,
+    )
+
+    assert summary["urls_by_round"] == [1, 1, 0]
+    assert summary["url_only"] == 2
+    with duckdb.connect(str(build_path), read_only=True) as connection:
+        assert connection.execute(
+            "SELECT n_articles_tried, n_unreadable, decided_by_rank, decision, decision_basis FROM event_relevance"
+        ).fetchall() == [(2, 2, None, "discard", "url_only")]
+
+
+def test_a_later_build_resumes_the_rounds_from_the_cache(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A SOURCEURL cached as unreadable sends the next build straight to the next article, without fetching it again."""
+    build_path = tmp_path / "build.duckdb"
+    cache_path = tmp_path / "article_relevance_cache.duckdb"
+    _two_candidates_per_event(build_path, events=1)
+    with duckdb.connect(str(cache_path)) as connection:
+        connection.execute(warehouse_filter.CACHE_TABLE_DDL)
+        connection.execute(
+            "INSERT INTO article_relevance_cache (url_key, source_url, model, prompt_version, decision, "
+            "decision_basis, fetch_status) VALUES (?, ?, 'qwen3.5:4b', ?, 'keep', 'url_only', 'http_error')",
+            ["https://source.test/1", "https://source.test/1", PROMPT_VERSION],
+        )
+    fetched_urls: list[str] = []
+    _fetch_blocking(monkeypatch, set(), fetched_urls)
+
+    summary = warehouse_filter.classify_staging_articles(
+        database_path=build_path,
+        cache_database_path=cache_path,
+        fetch_delay_seconds=0,
+    )
+
+    assert fetched_urls == ["https://mention.test/1"]
+    assert summary["urls_by_round"] == [0, 1, 0]
+    assert summary["cache_hits"] == 1
 
 
 CONTRACTS = Path(__file__).resolve().parents[3] / "table_contracts"

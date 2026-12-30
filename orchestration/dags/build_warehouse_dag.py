@@ -276,17 +276,6 @@ with DAG(
                     "The GDELT fact load requires prepared dimensions and schema; "
                     f"missing tables: {missing}"
                 )
-            uncached_urls = connection.execute(
-                """
-                SELECT count(DISTINCT a.url_key)
-                FROM event_article AS a
-                WHERE NOT EXISTS (
-                    SELECT 1
-                    FROM article_relevance_cache AS cached
-                    WHERE cached.url_key = a.url_key
-                )
-                """
-            ).fetchone()[0]
             undecided_events = connection.execute(
                 """
                 SELECT count(DISTINCT a.gdelt_event_id)
@@ -296,10 +285,9 @@ with DAG(
                 )
                 """
             ).fetchone()[0]
-            if uncached_urls or undecided_events:
+            if undecided_events:
                 raise RuntimeError(
-                    f"Cannot load GDELT fact: {uncached_urls} selected article URLs have no relevance "
-                    f"decision, {undecided_events} events with articles have no event decision"
+                    f"Cannot load GDELT fact: {undecided_events} events with articles have no event decision"
                 )
             connection.execute(candidate_sql.read_text(encoding="utf-8")) # stg_fact_gdelt is created from stg_gdelt_event
             results = quarantine.run(connection, ["stg_fact_gdelt"]) # stg_fact_gdelt is cleaned
