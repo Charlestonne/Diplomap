@@ -1,4 +1,4 @@
-"""Download a GDELT analysis period and load its archives into raw staging.
+"""Download a GDELT analysis period and load its archives into the raw tables of the landing file.
 
 Event exports and mentions files are downloaded over the same days: the end date already includes the 30-day
 reporting allowance, which also bounds the mentions kept for an event.
@@ -44,7 +44,11 @@ def download_checked(kind: str, output_dir: str, start_date: str, end_date: str)
 
 
 def load_landed(loader_module: str, raw_dir: str, archive_pattern: str, start_date: str, end_date: str) -> None:
-    """Load the landed archives of the period into the raw table of a warehouse.staging loader module."""
+    """Load the landed archives of the period into the raw table of a warehouse.staging loader module.
+
+    The raw tables live in the landing file (warehouse/landing.py), not in the published warehouse: the build reads
+    them in place and never copies them.
+    """
     import importlib
     import tempfile
     from datetime import date
@@ -53,9 +57,10 @@ def load_landed(loader_module: str, raw_dir: str, archive_pattern: str, start_da
     import duckdb
 
     from ingestion.gdelt_events.downloader import iter_days
+    from warehouse.landing import LANDING_DATABASE
 
     loader = importlib.import_module(loader_module)
-    database = Path("/data/warehouse/diplomap.duckdb")
+    database = LANDING_DATABASE
     first_day = date.fromisoformat(start_date)
     last_day = date.fromisoformat(end_date)
     archives = []

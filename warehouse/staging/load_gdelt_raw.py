@@ -204,7 +204,7 @@ def run_cli(
     """Load every archive of a landing directory into a raw table and write load metrics."""
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--raw-dir", type=Path, default=default_raw_dir)
-    parser.add_argument("--database", type=Path, default=Path("data/warehouse/diplomap.duckdb"))
+    parser.add_argument("--database", type=Path, default=Path("data/warehouse/landing.duckdb"))
     parser.add_argument("--metrics", type=Path)
     parser.add_argument("--reset", action="store_true")
     args = parser.parse_args()

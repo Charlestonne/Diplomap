@@ -2,11 +2,17 @@
 -- "Rejected" = raw events of the day that did not reach stg_gdelt_event: dropped by the four staging rules
 -- (warehouse/staging/build_stg_gdelt_event.sql) or quarantined by the quality gate.
 
+-- Raw events per event date. A table, not a view: the raw tables live in the landing file (warehouse/landing.py),
+-- which the published warehouse does not hold, so the count is taken while the build has them attached.
+CREATE OR REPLACE TABLE stg_gdelt_raw_daily AS
+SELECT strptime(Day::VARCHAR, '%Y%m%d')::DATE AS event_date, count(*) AS raw_events
+FROM stg_gdelt_raw
+GROUP BY 1;
+
 -- One row per event date: raw volume, kept volume, quarantined volume and the share rejected.
 CREATE OR REPLACE VIEW v_quality_gdelt_daily AS
 WITH raw AS (
-    SELECT strptime(Day::VARCHAR, '%Y%m%d')::DATE AS event_date, count(*) AS raw_events
-    FROM stg_gdelt_raw GROUP BY 1
+    SELECT event_date, raw_events FROM stg_gdelt_raw_daily
 ),
 kept AS (
     SELECT event_date, count(*) AS kept_events FROM stg_gdelt_event GROUP BY 1

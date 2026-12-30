@@ -27,16 +27,21 @@ with DAG(
     def start_build_and_copy_staging() -> dict:
         """Start from an empty build file, then copy the stg_* and quality_* tables of the published file into it.
 
-        The ingestion DAGs load the raw and staging tables into the published file. They are copied (definition
-        with its constraints, then rows) from a read-only attachment, so the build never writes the published
-        file. On a first run the published file does not exist, or holds none of these tables: nothing is copied.
+        They are copied (definition with its constraints, then rows) from a read-only attachment, so the build never
+        writes the published file. On a first run the published file does not exist, or holds none of these tables:
+        nothing is copied. The raw GDELT tables are not copied: they live in the landing file, read in place by the
+        staging tasks. A published file from before the landing file still holds them: they are moved there once.
         """
         from pathlib import Path
 
         import duckdb
 
+        from warehouse.landing import LANDING_DATABASE, RAW_TABLES, move_raw_tables_to_landing
         from warehouse.publish import prepare_build_path
 
+        moved = move_raw_tables_to_landing(Path(FINAL), LANDING_DATABASE)
+        if moved:
+            print(f"Raw tables moved from the published warehouse to {LANDING_DATABASE}: {moved}")
         build = prepare_build_path(BUILD, final_path=FINAL)
         copied = []
         if Path(FINAL).is_file():
@@ -49,11 +54,13 @@ with DAG(
                     "ORDER BY table_name"
                 ).fetchall()
                 for table, definition in tables:
+                    if table in RAW_TABLES:
+                        continue
                     connection.execute(definition)
                     connection.execute(f'INSERT INTO main."{table}" SELECT * FROM published.main."{table}"')
                     copied.append(table)
                 connection.execute("DETACH published")
-        return {"build": str(build), "copied_tables": copied}
+        return {"build": str(build), "copied_tables": copied, "moved_to_landing": moved}
 
     @task(pool="duckdb_writer")
     def load_country_reference_task() -> dict:
@@ -99,21 +106,25 @@ with DAG(
 
         import duckdb
 
+        from warehouse.landing import raw_tables
+
         database = Path(BUILD)
         staging_sql = Path("/opt/diplomap/warehouse/staging/build_stg_gdelt_event.sql")
-        with duckdb.connect(str(database)) as connection:
+        # stg_gdelt_event is created from stg_gdelt_raw, read in place from the landing file.
+        with duckdb.connect(str(database)) as connection, raw_tables(connection):
             connection.execute(staging_sql.read_text(encoding="utf-8"))
-        # stg_gdelt_event is created from stg_gdelt_raw 
 
     @task(pool="duckdb_writer")
     def run_gdelt_quality_gate() -> None:
         import duckdb
         from pathlib import Path
 
+        from warehouse.landing import raw_tables
         from warehouse.quality_gate import quarantine
 
         database = Path(BUILD)
-        with duckdb.connect(str(database)) as connection:
+        # The raw tables are attached for the GDELT indicators (stg_gdelt_raw_daily), computed at the end of the run.
+        with duckdb.connect(str(database)) as connection, raw_tables(connection):
             results = quarantine.run(connection, ["stg_gdelt_event"])
         missing = [result["rule_id"] for result in results if result["status"] == "table_missing"]
         if missing:
@@ -178,11 +189,14 @@ with DAG(
 
         import duckdb
 
+        from warehouse.landing import raw_tables
         from warehouse.quality_gate import quarantine
 
         mention_sql = Path("/opt/diplomap/warehouse/staging/build_stg_gdelt_mention.sql")
         with duckdb.connect(BUILD) as connection:
-            connection.execute(mention_sql.read_text(encoding="utf-8"))
+            # stg_gdelt_mention_raw is read in place from the landing file.
+            with raw_tables(connection):
+                connection.execute(mention_sql.read_text(encoding="utf-8"))
             results = quarantine.run(connection, ["stg_gdelt_mention"])
         missing = [result["rule_id"] for result in results if result["status"] == "table_missing"]
         if missing:
