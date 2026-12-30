@@ -43,8 +43,8 @@ INSERT OR REPLACE INTO quality_rule VALUES
     $$gdelt_event_id IS NULL$$),
 ('gdelt_02_id_duplicate', 'stg_gdelt_event', 'P2', 'GLOBALEVENTID already seen (first reported row kept)',
     $$row_number() OVER (PARTITION BY gdelt_event_id ORDER BY date_added, source_file) > 1$$),
-('gdelt_03_date_out_of_range', 'stg_gdelt_event', 'P2', 'Event date missing or outside 2024-12-17..2025-07-15 (dim_date)',
-    $$event_date IS NULL OR event_date NOT BETWEEN DATE '2024-12-17' AND DATE '2025-07-15'$$),
+('gdelt_03_date_out_of_range', 'stg_gdelt_event', 'P2', 'Event date missing or outside 2024-12-02..2025-03-29 (15-day visit windows)',
+    $$event_date IS NULL OR event_date NOT BETWEEN DATE '2024-12-02' AND DATE '2025-03-29'$$),
 ('gdelt_04_country_invalid', 'stg_gdelt_event', 'P2', 'Actor country missing, not a 3-letter code, or the same on both sides',
     $$actor1_country_code IS NULL OR actor2_country_code IS NULL
       OR NOT regexp_full_match(actor1_country_code, '[A-Z]{3}') OR NOT regexp_full_match(actor2_country_code, '[A-Z]{3}')
@@ -95,8 +95,8 @@ INSERT OR REPLACE INTO quality_rule VALUES
     $$visitor_country_key = host_country_key$$),
 ('visit_04_dates_invalid', 'stg_fact_visit', 'P4', 'Start or end date missing, or end before start',
     $$start_date_key IS NULL OR end_date_key IS NULL OR end_date_key < start_date_key$$),
-('visit_05_out_of_scope', 'stg_fact_visit', 'P4', 'Start outside 2024-12-17..2025-03-14 or end after 2025-07-15 (dim_date)',
-    $$start_date_key NOT BETWEEN DATE '2024-12-17' AND DATE '2025-03-14' OR end_date_key > DATE '2025-07-15'$$),
+('visit_05_out_of_scope', 'stg_fact_visit', 'P4', 'Start outside 2024-12-17..2025-03-14 or end after 2025-03-14',
+    $$start_date_key NOT BETWEEN DATE '2024-12-17' AND DATE '2025-03-14' OR end_date_key > DATE '2025-03-14'$$),
 ('visit_06_field_missing', 'stg_fact_visit', 'P4', 'Wikipedia lineage (page, revision) missing',
     $$wiki_page_id IS NULL OR wiki_revision_id IS NULL$$),
 ('visit_07_duplicate', 'stg_fact_visit', 'P4', 'Same leader, host and start date already seen (latest revision kept)',

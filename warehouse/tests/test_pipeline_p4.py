@@ -38,7 +38,7 @@ INSERT INTO dim_event_type VALUES
 INSERT INTO dim_leader VALUES (1, 'Q1', 'Leader A', 'President', 1, DATE '2020-01-01', NULL);
 INSERT INTO dim_date
 SELECT CAST(d AS DATE), year(d), month(d), week(d), day(d)
-FROM generate_series(DATE '2024-12-17', DATE '2025-07-15', INTERVAL 1 DAY) AS t(d);
+FROM generate_series(DATE '2024-12-02', DATE '2025-03-29', INTERVAL 1 DAY) AS t(d);
 CREATE TABLE stg_visit (leader_qid VARCHAR, host_country_iso3 VARCHAR, start_date DATE, end_date DATE,
                         is_multilateral BOOLEAN, is_transit BOOLEAN,
                         wiki_page_id BIGINT, wiki_revision_id BIGINT);
