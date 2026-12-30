@@ -52,12 +52,22 @@ separately.
 ## Warehouse pipeline
 
 The warehouse build uses the same classifier once the production tables are
-loaded (it needs `dim_country` and `fact_visit`). Only distinct URLs belonging
-to events with `NumSources = 1` that fall in a visit window are classified: the
-visitor-host pair in either direction, dated in the PRE or POST window, as in
-`v_visit_event`. Events with multiple sources, events without a usable URL and
-events outside every visit window are kept unclassified. The fact table
-excludes an event only when its cached URL decision is `discard`.
+loaded (it needs `dim_country`, `fact_visit` and `stg_gdelt_mention`). Only the
+events that fall in a visit window are judged, whatever their number of
+sources: the visitor-host pair in either direction, dated in the PRE or POST
+window, as in `v_visit_event`. Each event gets up to three articles, listed in
+`event_article`: its `SOURCEURL` first, then the articles of
+`stg_gdelt_mention` from the oldest, one per outlet. A URL shared by several
+events is classified once. `DIPLOMAP_ARTICLE_MAX_PER_EVENT` changes the cap.
+
+`event_relevance` holds one decision per event, from the decisions of its
+articles. A decision read from the article text outranks one guessed from the
+URL alone: one full-text `keep` keeps the event; otherwise one full-text
+`discard` discards it; with URL-only decisions, the event is discarded only when
+every article is. The table also records how many articles fell in each case.
+The fact table excludes an event only when its event decision is `discard`;
+events without any article and events outside every visit window are kept
+unclassified.
 
 The scheduler reads `DIPLOMAP_OLLAMA_URL` and `DIPLOMAP_OLLAMA_MODEL` from its
 environment; defaults are `http://host.docker.internal:11434` and

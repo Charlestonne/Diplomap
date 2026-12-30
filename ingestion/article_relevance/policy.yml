@@ -14,17 +14,14 @@ negative_examples:
   - Domestic news with no substantive bilateral dimension.
 
 routing:
-  num_sources_gte_2:
-    label: uncertain
-    fetch_article: false
-    reason: Multiple sources are counted, but their individual URLs are not available for review.
-  num_sources_eq_1:
+  event_in_a_visit_window:
     label: classify_article
     fetch_article: true
-  num_sources_missing_or_other:
+    articles: SOURCEURL, then the oldest GDELT Mentions articles, one per outlet, up to three per event.
+  event_outside_every_visit_window:
     label: uncertain
     fetch_article: false
-    reason: Source count is not exactly one or two or more.
+    reason: The KPIs do not read these events.
 
 article_review:
   input: Article title and extracted main text, plus the GDELT country pair and event date.
