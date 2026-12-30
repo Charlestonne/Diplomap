@@ -12,7 +12,7 @@ import requests
 DEFAULT_OLLAMA_URL = "http://localhost:11434"
 DEFAULT_MODEL = "qwen3.5:4b"
 # Part of the cache key to bump whenever what the model receives changes, so that old decisions are not reused.
-PROMPT_VERSION = "article-relevance-v2"
+PROMPT_VERSION = "article-relevance-v3"
 LABELS = {"keep", "discard"}
 # The lead of the article (title, then its first paragraphs): shorter
 # prompt that keeps each call of the local model fast.
@@ -158,5 +158,15 @@ def has_usable_article_text(text: str | None) -> bool:
         "checking your browser",
         "enable javascript to continue",
         "captcha",
+        "are you a robot",
+        "unusual traffic",
+        # Paywalls: the page holds an invitation to subscribe instead of the article.
+        "subscribe to continue reading",
+        "subscribe to read",
+        "already a subscriber",
+        "for subscribers only",
+        "this article is for subscribers",
+        "réservé aux abonnés",
+        "déjà abonné",
     )
     return not any(marker in normalized for marker in blocked_markers)
