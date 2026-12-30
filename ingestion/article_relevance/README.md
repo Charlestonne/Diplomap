@@ -59,7 +59,9 @@ events that fall in a visit window are judged, whatever their number of
 sources: the visitor-host pair in either direction, dated in the PRE or POST
 window, as in `v_visit_event`. Each event has up to three candidate articles,
 listed in `event_article`: its `SOURCEURL` first, then the articles of
-`stg_gdelt_mention` from the oldest, one per outlet.
+`stg_gdelt_mention` by decreasing `confidence` (GDELT's confidence that the
+article describes the event, 10 to 100, the highest of its sentences), the
+oldest first among equals, one per outlet.
 `DIPLOMAP_ARTICLE_MAX_PER_EVENT` changes the cap.
 
 The candidates are tried in rounds. Round 1 classifies the first article of

@@ -39,7 +39,7 @@ The local LLM judges the events of the visit windows on their articles; `fact_gd
 | Question | Decision |
 | --- | --- |
 | Events judged | Those of a visit window, attributed as in `v_visit_event`, whatever their number of sources. |
-| Articles per event | Up to 3 candidates: the `SOURCEURL`, then the web mentions from the oldest, one per outlet. |
+| Articles per event | Up to 3 candidates: the `SOURCEURL`, then the web mentions of highest GDELT `Confidence` (oldest first among equals), one per outlet. |
 | Blocked pages | A page without usable text (error, captcha, paywall) passes to the next candidate. |
 | What the model reads | Title and lead (first 1,000 characters); the URL alone when the page cannot be read. |
 | Event decision | The first readable article decides; with no readable page, discard only when every URL-only decision is discard. |

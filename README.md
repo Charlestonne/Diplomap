@@ -99,8 +99,9 @@ Ollama, then restart it. This setting is on the Ollama host, not in Airflow's `.
 additional VRAM. Set `DIPLOMAP_OLLAMA_URL` and `DIPLOMAP_OLLAMA_MODEL` in `.env` to override the defaults.
 
 The build judges the events that fall in a visit window (the KPIs only read those), whatever their number of sources.
-Each event has up to three candidate articles (`event_article`): its `SOURCEURL`, then the oldest articles of
-`stg_gdelt_mention`, one per outlet (`DIPLOMAP_ARTICLE_MAX_PER_EVENT` changes the cap). They are tried in that order:
+Each event has up to three candidate articles (`event_article`): its `SOURCEURL`, then the articles of
+`stg_gdelt_mention` that GDELT extracted the event from with the highest confidence (the oldest first among equals),
+one per outlet (`DIPLOMAP_ARTICLE_MAX_PER_EVENT` changes the cap). They are tried in that order:
 when a page gives no usable text (error, captcha, paywall), the next article is tried, and the first readable one
 decides the event (`event_relevance`). Only when no page can be read is the event judged on its URLs, and then
 discarded only when every article is. Each distinct URL is classified once. The fact table drops the events decided
