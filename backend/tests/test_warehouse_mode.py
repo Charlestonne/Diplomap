@@ -104,15 +104,6 @@ HIDDEN_OR_RENAMED = {
         "weight": "hidden: input of the weighted KPIs, not served yet",
     },
     "v_kpi_visit": {
-        column: "hidden: weighted KPIs, not served until the team decides to show them"
-        for column in (
-            "coop_share_w_pre", "coop_share_w_post", "delta_coop_share_w",
-            "tone_w_pre", "tone_w_post", "delta_tone_w",
-            "goldstein_w_pre", "goldstein_w_post", "delta_goldstein_w",
-            "n_eff_pre", "n_eff_post", "top3_share_pre", "top3_share_post",
-        )
-    }
-    | {
         column: "hidden: GDELT outage flag, not served until the API and front end show it"
         for column in ("gap_days_pre", "gap_days_post", "has_source_gap")
     },

@@ -93,38 +93,10 @@ EXPECTED_KPI = [
 ]
 
 
-UNWEIGHTED_KPI = (
+KPI_COLUMNS = (
     "visit_key, n_events_pre, n_events_post, coop_share_pre, coop_share_post, delta_coop_share, "
     "tone_pre, tone_post, delta_tone, goldstein_pre, goldstein_post, delta_goldstein, is_low_volume, has_overlap"
 )
-
-# Weights set on top of SEED; values are unchanged. media_count = weight^2 keeps the fact consistent.
-#   101: 2   103: 1   104: 3   105: 1   107: 2   visit 5: PRE 201..210 weigh 1..10, POST 211..220 weigh 1
-WEIGHTS = """
-UPDATE fact_gdelt_event SET weight = 2.0, media_count = 4 WHERE gdelt_event_id IN (101, 107);
-UPDATE fact_gdelt_event SET weight = 3.0, media_count = 9 WHERE gdelt_event_id = 104;
-UPDATE fact_gdelt_event SET weight = gdelt_event_id - 200, media_count = power(gdelt_event_id - 200, 2)
-WHERE gdelt_event_id BETWEEN 201 AND 210;
-"""
-
-# Computed by hand, weighted mean = sum(weight * x) / sum(weight):
-#   visit 1  PRE {101: w2 coop, tone 2, gold 1}
-#            POST {104: w3 coop, tone 1, gold 1; 105: w1 conflict, tone -1, gold -5}
-#            coop 3/4, tone (3 - 1)/4 = 0.5, gold (3 - 5)/4 = -0.5, n_eff 4^2 / (9 + 1) = 1.6
-#   visit 2  PRE {103: w1 conflict, tone -3, gold -5; 104: w3}: coop 3/4, tone 0, gold -0.5, n_eff 1.6
-#            POST {105}: coop 0, tone -1, gold -5
-#   visit 3  POST {107}; visit 4 no event
-#   visit 5  uniform values, so the means do not move; PRE n_eff 55^2 / 385, top 3 = (10 + 9 + 8) / 55
-# Columns: visit, coop_w_pre, coop_w_post, d_coop_w, tone_w_pre, tone_w_post, d_tone_w,
-#          goldstein_w_pre, goldstein_w_post, d_goldstein_w, n_eff_pre, n_eff_post, top3_pre, top3_post
-EXPECTED_WEIGHTED_KPI = [
-    (1, 1.0, 0.75, -0.25, 2.0, 0.5, -1.5, 1.0, -0.5, -1.5, 1.0, 1.6, 1.0, 1.0),
-    (2, 0.75, 0.0, -0.75, 0.0, -1.0, -1.0, -0.5, -5.0, -4.5, 1.6, 1.0, 1.0, 1.0),
-    (3, None, 1.0, None, None, 1.0, None, None, 1.0, None, None, 1.0, None, 1.0),
-    (4, None, None, None, None, None, None, None, None, None, None, None, None, None),
-    (5, 0.0, 1.0, 1.0, -2.0, 3.0, 5.0, -5.0, 1.0, 6.0, 55 ** 2 / 385, 10.0, 27 / 55, 0.3),
-]
-
 
 def build():
     connection = duckdb.connect()
@@ -177,37 +149,8 @@ def test_v_visit_resolves_every_visit_to_readable_values():
 
 
 def test_kpi_match_the_hand_computation():
-    rows = build().execute(f"SELECT {UNWEIGHTED_KPI} FROM v_kpi_visit ORDER BY visit_key").fetchall()
+    rows = build().execute(f"SELECT {KPI_COLUMNS} FROM v_kpi_visit ORDER BY visit_key").fetchall()
     assert rows == EXPECTED_KPI
-
-
-def test_weighted_kpi_match_the_hand_computation():
-    connection = build()
-    connection.execute(WEIGHTS)
-
-    rows = connection.execute(
-        """
-        SELECT visit_key, coop_share_w_pre, coop_share_w_post, delta_coop_share_w,
-               tone_w_pre, tone_w_post, delta_tone_w, goldstein_w_pre, goldstein_w_post, delta_goldstein_w,
-               n_eff_pre, n_eff_post, top3_share_pre, top3_share_post
-        FROM v_kpi_visit ORDER BY visit_key
-        """
-    ).fetchall()
-    assert rows == [tuple(pytest.approx(v) if v is not None else None for v in row) for row in EXPECTED_WEIGHTED_KPI]
-    # The unweighted columns do not depend on the weights.
-    assert connection.execute(f"SELECT {UNWEIGHTED_KPI} FROM v_kpi_visit ORDER BY visit_key").fetchall() == EXPECTED_KPI
-
-
-def test_equal_weights_give_the_unweighted_figures():
-    rows = build().execute(
-        """
-        SELECT coop_share_w_pre IS NOT DISTINCT FROM coop_share_pre AND tone_w_post IS NOT DISTINCT FROM tone_post
-               AND goldstein_w_pre IS NOT DISTINCT FROM goldstein_pre
-               AND n_eff_pre IS NOT DISTINCT FROM nullif(n_events_pre, 0)::DOUBLE
-        FROM v_kpi_visit
-        """
-    ).fetchall()
-    assert rows == [(True,)] * 5
 
 
 @pytest.mark.parametrize("view", ["v_visit", "v_visit_event", "v_kpi_visit"])

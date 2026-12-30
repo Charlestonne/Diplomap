@@ -23,26 +23,12 @@ columns:
   - {name: delta_goldstein, type: DOUBLE, nullable: true, description: POST minus PRE. Label it "event-type mix"; supporting figure.}
   - {name: is_low_volume, type: BOOLEAN, nullable: false, description: True when PRE or POST holds fewer than 10 events; the deltas are then fragile.}
   - {name: has_overlap, type: BOOLEAN, nullable: false, description: "True when another visit of the same country pair (either direction) has a PRE..POST span that meets this one."}
-  - {name: coop_share_w_pre, type: DOUBLE, nullable: true, description: "Cooperative share in PRE, each event weighted by weight (square root of its number of outlets), 0..1."}
-  - {name: coop_share_w_post, type: DOUBLE, nullable: true, description: Same in POST.}
-  - {name: delta_coop_share_w, type: DOUBLE, nullable: true, description: POST minus PRE, weighted.}
-  - {name: tone_w_pre, type: DOUBLE, nullable: true, description: Weighted mean media tone in PRE.}
-  - {name: tone_w_post, type: DOUBLE, nullable: true, description: Same in POST.}
-  - {name: delta_tone_w, type: DOUBLE, nullable: true, description: POST minus PRE, weighted.}
-  - {name: goldstein_w_pre, type: DOUBLE, nullable: true, description: Weighted mean Goldstein score in PRE.}
-  - {name: goldstein_w_post, type: DOUBLE, nullable: true, description: Same in POST.}
-  - {name: delta_goldstein_w, type: DOUBLE, nullable: true, description: POST minus PRE, weighted.}
-  - {name: n_eff_pre, type: DOUBLE, nullable: true, description: "Effective number of events in PRE (Kish): (sum of weights)^2 / sum of squared weights. Equals n_events_pre when all weights are equal."}
-  - {name: n_eff_post, type: DOUBLE, nullable: true, description: Same in POST.}
-  - {name: top3_share_pre, type: DOUBLE, nullable: true, description: "Share of the PRE weight carried by its 3 most weighted events, 0..1 (1 when the window holds 3 events or fewer)."}
-  - {name: top3_share_post, type: DOUBLE, nullable: true, description: Same in POST.}
   - {name: gap_days_pre, type: INTEGER, nullable: false, description: "Days of the PRE window inside a known GDELT outage (ref_source_gap), 0..15."}
   - {name: gap_days_post, type: INTEGER, nullable: false, description: Same for the POST window.}
   - {name: has_source_gap, type: BOOLEAN, nullable: false, description: "True when the PRE or POST window holds at least one day of a known GDELT outage: the window is incomplete."}
 business_rules:
-  - The first means are per event. The _w columns weight each event by fact_gdelt_event.weight, the square root of its number of outlets; they describe the coverage of the most reported events more than the relationship as a whole.
-  - Read the weighted indicators with n_eff and top3_share; a low n_eff means a few events drive the weighted means.
-  - A window without events gives NULL means, a NULL delta and NULL n_eff and top3_share; counts are then 0.
+  - The means are per event, each event counting once.
+  - A window without events gives NULL means and a NULL delta; counts are then 0.
   - Tone and Goldstein correlate (r = 0.35, P2-11); moving together, they are one signal, not two.
   - A positive POST delta of Goldstein or cooperative share is partly mechanical, since the visit itself adds cooperative events.
   - Overlapping visits keep their events (C-02); has_overlap tells that their effects cannot be separated.
