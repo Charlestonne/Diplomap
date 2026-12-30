@@ -40,8 +40,12 @@
 }
 
 * { box-sizing: border-box; }
+/* The page never scrolls: the app fills the window and each panel scrolls inside itself. */
+html, body, #root { height: 100%; }
+#root { display: flex; flex-direction: column; }
 body {
   margin: 0;
+  overflow: hidden;
   background: var(--bg);
   color: var(--text);
   font: 14px/1.45 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -74,19 +78,29 @@ h2, h3 { margin: 0 0 8px; }
 .tabs button[aria-pressed="true"] { color: var(--primary); border-bottom-color: var(--primary); font-weight: 600; }
 .scope { justify-self: end; margin: 0; color: var(--muted); }
 
-main { padding: 20px 24px; }
+main { flex: 1; min-height: 0; padding: 20px 24px; }
 
-/* Globe view: filters | globe | visit, then the related events across */
+/* Views: filters | globe or graph | details, one row of the window's height */
 .globe-view, .network-view {
   display: grid;
   grid-template-columns: 300px minmax(0, 1fr) 440px;
+  grid-template-rows: minmax(0, 1fr);
   gap: 20px;
-  align-items: start;
+  height: 100%;
 }
-.related, .wide { grid-column: 1 / -1; }
+.filters, .side, .center { display: flex; flex-direction: column; gap: 20px; min-height: 0; }
+.filters { gap: 0; }
+.side { overflow-y: auto; }
+.visits { flex: 1; min-height: 0; overflow-y: auto; }
+.center > .graph { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.center > .graph > .scroll { flex: 1; min-height: 0; overflow: auto; }
+.center > .wide { flex: none; max-height: 30%; overflow-y: auto; }
+/* Narrow windows: the three columns no longer fit, so the page scrolls again. */
 @media (max-width: 1100px) {
-  .globe-view, .network-view { grid-template-columns: 300px minmax(0, 1fr); }
-  .visit { grid-column: 1 / -1; }
+  body { overflow: auto; }
+  #root, .globe-view, .network-view { height: auto; }
+  .globe-view, .network-view { grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: none; }
+  .side { grid-column: 1 / -1; }
 }
 @media (max-width: 700px) {
   .globe-view, .network-view { grid-template-columns: minmax(0, 1fr); }
@@ -118,7 +132,7 @@ main { padding: 20px 24px; }
 .visits .chevron { margin-left: auto; font-size: 20px; color: var(--muted); }
 
 /* Globe */
-.globe-wrap { position: relative; max-width: 620px; margin: 0 auto; width: 100%; }
+.globe-wrap { position: relative; width: min(100%, 620px, calc(100vh - 120px)); margin: 0 auto; align-self: start; }
 .globe { display: block; width: 100%; touch-action: none; cursor: grab; overflow: hidden; }
 .graticule { fill: none; stroke: #fff; stroke-opacity: 0.12; stroke-width: 0.5; }
 .land { fill: #c4c79f; stroke: #fff; stroke-opacity: 0.45; stroke-width: 0.4; }

@@ -388,15 +388,17 @@ export default function GlobeView() {
         </ul>
       </aside>
       <Globe visits={list} home={leader && countryOf(leader).iso3_code} selected={selected} onPick={pick} />
-      {selected ? (
-        <VisitDetails key={selected.visit_key} visitKey={selected.visit_key} />
-      ) : (
-        <section className="card visit empty">
-          <p className="muted">
-            {leaderId ? "Choose a visit on the globe or in the list." : "Choose a leader to see their visits."}
-          </p>
-        </section>
-      )}
+      <div className="side">
+        {selected ? (
+          <VisitDetails key={selected.visit_key} visitKey={selected.visit_key} />
+        ) : (
+          <section className="card visit empty">
+            <p className="muted">
+              {leaderId ? "Choose a visit on the globe or in the list." : "Choose a leader to see their visits."}
+            </p>
+          </section>
+        )}
+      </div>
     </div>
   );
 }

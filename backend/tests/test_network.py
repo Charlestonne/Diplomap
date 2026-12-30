@@ -2,7 +2,7 @@
 
 3. A fake driver returns rows shaped like P4's queries (queries.cypher), with
    neo4j.time.Date values: the route converts them to ISO strings, deduplicates the
-   REPRESENTS edges and maps the reciprocal leader names back to ids. A real-Neo4j test
+   REPRESENTS edges and passes the reciprocal leader ids through. A real-Neo4j test
    runs only when NEO4J_URI and NEO4J_PASSWORD are set (it replaces the Leader/Country
    graph of that Neo4j, like P4's tests).
 """
@@ -73,22 +73,6 @@ def test_represents_edges_are_deduplicated():
     assert len(represents_rows) == 2   # two dim_leader versions in the graph
     edges = [e for e in network_payload(rows)["edges"] if e["source"] == "Q100002" and e["type"] == "REPRESENTS"]
     assert edges == [{"source": "Q100002", "target": "JPN", "type": "REPRESENTS", "n_visits": None, "first_visit": None}]
-
-
-def test_ambiguous_leader_name_is_refused():
-    rows = fixture_warehouse.network_rows()
-    for row in rows["leader_country_graph"]:
-        if row["leader_id"] == "Q100003":
-            row["leader_name"] = "Sample Leader A"   # two ids, one name
-    with pytest.raises(Unavailable, match="matches 2 leader ids"):
-        network_payload(rows)
-
-
-def test_unknown_leader_name_is_refused():
-    rows = fixture_warehouse.network_rows()
-    rows["reciprocal_visits"][0]["leaders_b_to_a"] = ["Nobody"]
-    with pytest.raises(Unavailable, match="matches 0 leader ids"):
-        network_payload(rows)
 
 
 def test_driver_error_answers_503(tmp_path):

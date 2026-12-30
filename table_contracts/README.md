@@ -53,7 +53,7 @@ hand-computed set in `warehouse/tests/test_serving_views.py`.
 | Windows | 15 days before the start date (PRE) and 15 days after the end date (POST); the visit days belong to no window. | `fact_visit`, `v_visit_event` |
 | Leader version | The `dim_leader` version valid on the start date; the visitor country is the country of that version. | `fact_visit.sql` |
 | `matched_in_gdelt` | A CAMEO 042 or 043 event between the two countries, either direction, dated inside the visit days. | `fact_visit.sql` |
-| Visit scope | Start date in 2025-01-01..2025-06-30 and end date at most 2025-07-15 (end of `dim_date`); other visits are quarantined. | quality rules `visit_*` |
+| Visit scope | Start date in 2024-12-17..2025-03-14 and end date at most 2025-07-15 (end of `dim_date`); other visits are quarantined. | quality rules `visit_*` |
 | KPI means | Per event, not weighted by mentions; a window without events gives NULL means and deltas, with a count of 0. | `v_kpi_visit` |
 | Low volume | Fewer than 10 events in PRE or POST (threshold from `gdelt_measures.md`, to revisit on the real visits). | `v_kpi_visit.is_low_volume` |
 | Overlap | Another visit of the same country pair, either direction, whose PRE..POST span meets this one. | `v_kpi_visit.has_overlap` |

@@ -4,9 +4,8 @@ layer: production
 scd_type: static
 grain: One row per calendar day.
 description: >
-  Static calendar from 2024-12-17 to 2025-07-15. The scope of the visits is the
-  first semester of 2025; the margin of 15 days on each side makes every PRE and
-  POST window complete.
+  Static calendar from 2024-12-17 to 2025-07-15. Wikipedia visit starts are
+  selected from 2024-12-17 through 2025-03-14.
 sources: [Generated]
 primary_key: [date_key]
 columns:

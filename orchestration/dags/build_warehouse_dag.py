@@ -1,5 +1,7 @@
 """Build staging and production tables for the warehouse"""
 
+from datetime import timedelta
+
 from airflow.providers.standard.operators.empty import EmptyOperator
 from airflow.sdk import DAG, task
 from pendulum import datetime
@@ -118,6 +120,50 @@ with DAG(
             raise RuntimeError(f"GDELT quality gate could not find required tables: {missing}")
         # stg_gdelt_event is cleaned
 
+    @task(
+        pool="duckdb_writer",
+        retries=2,
+        retry_delay=timedelta(minutes=2),
+    )
+    def classify_gdelt_articles() -> dict:
+        """Classify eligible article URLs and checkpoint decisions outside the build file."""
+        import os
+        from pathlib import Path
+
+        from ingestion.article_relevance.warehouse_filter import (
+            DEFAULT_CACHE_DATABASE,
+            DEFAULT_CLASSIFICATION_WORKERS,
+            DEFAULT_FETCH_WORKERS,
+            classify_staging_articles,
+        )
+
+        summary = classify_staging_articles(
+            database_path=Path(BUILD),
+            cache_database_path=DEFAULT_CACHE_DATABASE,
+            base_url=os.environ.get(
+                "DIPLOMAP_OLLAMA_URL",
+                "http://host.docker.internal:11434",
+            ),
+            model=os.environ.get("DIPLOMAP_OLLAMA_MODEL", "qwen3.5:4b"),
+            fetch_delay_seconds=float(
+                os.environ.get("DIPLOMAP_ARTICLE_FETCH_DELAY", "1.0")
+            ),
+            fetch_workers=int(
+                os.environ.get(
+                    "DIPLOMAP_ARTICLE_FETCH_WORKERS",
+                    str(DEFAULT_FETCH_WORKERS),
+                )
+            ),
+            classification_workers=int(
+                os.environ.get(
+                    "DIPLOMAP_ARTICLE_CLASSIFY_WORKERS",
+                    str(DEFAULT_CLASSIFICATION_WORKERS),
+                )
+            ),
+        )
+        print(f"Article relevance summary: {summary}")
+        return summary
+
     @task(pool="duckdb_writer")
     def build_gdelt_mention_staging() -> None:
         """Build stg_gdelt_mention after the gate, so that mentions of quarantined events are left out, then check it."""
@@ -156,6 +202,7 @@ with DAG(
             "dim_leader",
             "fact_visit",
             "fact_gdelt_event",
+            "article_relevance_cache",
         }
         required_views = {"v_visit_event", "v_kpi_visit"}
         with open_database(database) as connection:
@@ -202,6 +249,7 @@ with DAG(
             "dim_date",
             "dim_event_type",
             "fact_gdelt_event",
+            "article_relevance_cache",
         }
         with duckdb.connect(str(database)) as connection:
             existing = {
@@ -216,6 +264,25 @@ with DAG(
                 raise RuntimeError(
                     "The GDELT fact load requires prepared dimensions and schema; "
                     f"missing tables: {missing}"
+                )
+            uncached_urls = connection.execute(
+                """
+                SELECT count(DISTINCT trim(e.source_url))
+                FROM stg_gdelt_event AS e
+                WHERE e.num_sources = 1
+                  AND e.source_url IS NOT NULL
+                  AND trim(e.source_url) <> ''
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM article_relevance_cache AS cached
+                      WHERE cached.url_key = trim(e.source_url)
+                  )
+                """
+            ).fetchone()[0]
+            if uncached_urls:
+                raise RuntimeError(
+                    f"Cannot load GDELT fact: {uncached_urls} one-source article URLs "
+                    "have no relevance decision"
                 )
             connection.execute(candidate_sql.read_text(encoding="utf-8")) # stg_fact_gdelt is created from stg_gdelt_event
             results = quarantine.run(connection, ["stg_fact_gdelt"]) # stg_fact_gdelt is cleaned
@@ -309,6 +376,7 @@ with DAG(
     gdelt_staging = build_gdelt_staging()
     gdelt_quality_gate = run_gdelt_quality_gate()
     gdelt_mention_staging = build_gdelt_mention_staging()
+    article_relevance = classify_gdelt_articles()
     production = load_production_warehouse()
     gdelt_fact = load_gdelt_fact()
     serving_views = build_serving_views()
@@ -319,6 +387,8 @@ with DAG(
     # Existing GDELT path, on the build file
     start >> build_start >> [staging_collection, country_reference]
     staging_collection >> gdelt_staging
-    gdelt_staging >> gdelt_quality_gate >> gdelt_mention_staging
+    # The fact needs both: media_count from stg_gdelt_mention and the LLM decisions from the relevance cache
+    gdelt_staging >> gdelt_quality_gate >> [gdelt_mention_staging, article_relevance]
     [country_reference, gdelt_mention_staging] >> production
-    production >> gdelt_fact >> serving_views >> production_validation >> graph >> published >> finish
+    [production, article_relevance] >> gdelt_fact
+    gdelt_fact >> serving_views >> production_validation >> graph >> published >> finish

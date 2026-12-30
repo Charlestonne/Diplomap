@@ -55,6 +55,7 @@ def test_reload_is_idempotent_with_lineage_and_rejects(tmp_path):
         "SELECT GlobalEventID, source_file FROM stg_gdelt_raw ORDER BY 1"
     ).fetchall()
     assert rows == [(1, ARCHIVE), (2, ARCHIVE)]
+    assert not list(tmp_path.glob("*.CSV")), "the extracted CSV must be deleted after its load"
     assert first == second == {
         "file": ARCHIVE, "raw_rows": 4, "loaded_rows": 2, "read_errors": 2,
     }

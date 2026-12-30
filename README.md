@@ -63,7 +63,7 @@ On macOS, set `JUPYTER_UID` in `.env` to the output of `id -u` so Jupyter can sa
 | Neo4j Browser          | http://localhost:7474      | `neo4j` / `NEO4J_PASSWORD` of `.env`                          |
 | Backend (FastAPI docs) | http://localhost:8000/docs | none                                                                |
 | Jupyter                | http://localhost:8888      | `JUPYTER_TOKEN` of `.env`                                       |
-| Frontend image         | http://localhost:3000      | placeholder page for now: use the dev server below                  |
+| Frontend (DiploMap)    | http://localhost:3000      | none (calls the backend through `/api`)                             |
 
 Stop the stack with `docker compose down` (add `-v` to also delete the volumes, data included).
 
@@ -87,7 +87,25 @@ The four DAGs are created **paused**. They are chained by Airflow assets, so onl
 3. `diplomap_ingest_gdelt` downloads the daily GDELT exports between its `start_date` and `end_date` parameters and
    loads them into DuckDB. It does not depend on the two others and can run in parallel.
 4. `diplomap_build_warehouse` starts by itself once both GDELT and Wikidata have produced new data: it builds the
-   star schema, the KPI views and the Neo4j graph, then publishes `/data/warehouse/diplomap.duckdb`.
+   star schema, classifies eligible GDELT article URLs, builds the KPI views and Neo4j graph, then publishes
+   `/data/warehouse/diplomap.duckdb`.
+
+Before the warehouse build runs, Ollama must be running on the host with the configured model (default:
+`qwen3.5:4b`). The Airflow scheduler runs in Docker and reaches the host through `host.docker.internal`; on Windows,
+set `OLLAMA_HOST=0.0.0.0:11434` for the Ollama process and restart Ollama so Docker can reach it. Restrict inbound
+port `11434` in Windows Firewall to the Docker network; do not expose the unauthenticated Ollama API to the public
+internet. For two simultaneous classifications, configure `OLLAMA_NUM_PARALLEL=2` in the environment used to start
+Ollama, then restart it. This setting is on the Ollama host, not in Airflow's `.env`; parallel contexts need
+additional VRAM. Set `DIPLOMAP_OLLAMA_URL` and `DIPLOMAP_OLLAMA_MODEL` in `.env` to override the defaults.
+
+The build classifies each distinct URL with `NumSources = 1` once. Events with multiple sources or no URL are kept.
+Decisions are checkpointed in `/data/warehouse/article_relevance_cache.duckdb` and copied into the published
+warehouse as `article_relevance_cache`; completed classifications survive an interrupted build. Progress and cache
+hit counts appear in the Airflow task logs. Fetching uses four workers, classification uses two, and pending URLs are
+interleaved by hostname to spread requests across sites. Requests are rate-limited per host by
+`DIPLOMAP_ARTICLE_FETCH_DELAY` (default one second). These worker counts can be changed with
+`DIPLOMAP_ARTICLE_FETCH_WORKERS` and `DIPLOMAP_ARTICLE_CLASSIFY_WORKERS`. If Ollama is unreachable, the
+classification task fails and the previous published warehouse remains in place.
 
 So all four DAGs must be **unpaused** (the paused ones are never started by the assets), then Wikipedia and GDELT
 triggered.
@@ -114,16 +132,42 @@ make trigger-gdelt GDELT_START_DATE=2024-12-17 GDELT_END_DATE=2025-01-15   # sho
 > (`ingestion/gdelt_events/downloader.py`): `diplomap_ingest_gdelt` logs them and still fails on any other day
 > without a file. What it means for the KPIs: `warehouse/profiling/gdelt_measures.md`, *Source coverage gap*.
 
-Follow the runs in the UI (*Grid* view of each DAG) or with `make dags` / `make errors`. Once
-`diplomap_build_warehouse` has succeeded, point the backend at the real data: set `DIPLOMAP_API_MODE=warehouse` in
-`.env`, then `docker compose up -d backend`.
+Follow the runs in the UI (*Grid* view of each DAG) or with `make dags` / `make errors`.
+
+> **Full GDELT period.** To get KPIs for every visit (January to June 2025), run GDELT from `2024-12-17` to
+> `2025-08-14` (15-day windows around the visits, plus 30 days of reporting delay): about 22,500 exports,
+> 1.5 GB, around 3 hours. GDELT published nothing from 2025-06-14 18:00 to 2025-07-02 (source outage): the DAG
+> logs a warning for those days and goes on.
+>
+> **Re-running GDELT alone does not rebuild the warehouse.** `diplomap_build_warehouse` waits for new GDELT
+> **and** new Wikidata data. After a GDELT-only run, trigger it by hand (UI *Trigger*, or
+> `docker compose exec airflow-scheduler airflow dags trigger diplomap_build_warehouse`).
+>
+> **Keep the machine awake (macOS).** If the Mac sleeps (idle sleep or closed lid), Docker freezes and Airflow kills
+> the running task when it wakes up (`Too many failed heartbeats`). For long runs, stay on power with the lid open
+> and run `caffeinate -dis` in a terminal. Never trigger a second GDELT run while one is loading: both write
+> `diplomap.duckdb`, and the second fails with `Conflicting lock is held`.
+
+#### Pitfalls when testing the frontend
+
+1. **`DIPLOMAP_API_MODE` in an old `.env`.** `.env` files copied from an older `.env.example` still hold
+   `DIPLOMAP_API_MODE=sample`, which overrides the `warehouse` default of `docker-compose.yml`: the app then shows the
+   contract samples (4 example visits), not the pipeline data. Set `DIPLOMAP_API_MODE=warehouse` in `.env`, then
+   `docker compose up -d backend`. Check with `docker compose exec backend env | grep DIPLOMAP_API_MODE`.
+2. **No published warehouse yet.** In `warehouse` mode the API reads `/data/warehouse/diplomap.duckdb`, which
+   only exists once `diplomap_build_warehouse` has succeeded in your own stack (the `data` volume is local, it is
+   not shared through git). Until then every route answers **503** and the app shows the error. Run the pipeline
+   above first (see the full-period and stay-awake notes).
 
 ### 3. Frontend (Globe and Network views) NOT TO BE REVIEWED FOR PART 2
 
-The frontend runs on its mock responses (`frontend/src/mocks/`) unless `VITE_API_URL` is set. The backend serves
-its routes at the root (`/leaders`, `/visits`, `/visits/{visit_key}/kpis`, `/network`, ...): with
-`DIPLOMAP_API_MODE=sample` (default) it answers the contract samples, with `warehouse` the data built by the
-pipeline.
+In the Docker stack, http://localhost:3000 serves the built app; its nginx forwards `/api/*` to the backend, which
+reads the warehouse published by `diplomap_build_warehouse` (`DIPLOMAP_API_MODE=warehouse`, the default; `sample`
+answers the contract samples instead). Until the DAG has published a warehouse, the API answers 503: see the
+pitfalls at the end of section 2.
+
+The dev server runs on the mock responses (`frontend/src/mocks/`) unless `VITE_API_URL` is set. The backend serves
+its routes at the root (`/leaders`, `/visits`, `/visits/{visit_key}/kpis`, `/network`, ...).
 
 ```bash
 cd frontend

@@ -11,7 +11,7 @@
   trips_pages:
     - title: List of international presidential trips made by Emmanuel Macron
       language: en
-      years: [2025]
+      years: [2024, 2025]
 
 - leader_id: trump
   leader_name: Donald Trump
@@ -23,7 +23,7 @@
   trips_pages:
     - title: List of international presidential trips made by Donald Trump
       language: en
-      years: [2025]
+      years: [2024, 2025]
 
 - leader_id: putin
   leader_name: Vladimir Putin
@@ -35,7 +35,7 @@
   trips_pages:
     - title: List of international presidential trips made by Vladimir Putin
       language: en
-      years: [2025]
+      years: [2024, 2025]
 
 - leader_id: xi_jinping
   leader_name: Xi Jinping
@@ -47,7 +47,7 @@
   trips_pages:
     - title: List of international trips made by Xi Jinping
       language: en
-      years: [2025]
+      years: [2024, 2025]
 
 - leader_id: zelenskyy
   leader_name: Volodymyr Zelenskyy
@@ -59,7 +59,7 @@
   trips_pages:
     - title: List of international presidential trips made by Volodymyr Zelenskyy
       language: en
-      years: [2025]
+      years: [2024, 2025]
 
 - leader_id: erdogan
   leader_name: Recep Tayyip Erdoğan
@@ -71,7 +71,7 @@
   trips_pages:
     - title: List of international presidential trips made by Recep Tayyip Erdoğan
       language: en
-      years: [2025]
+      years: [2024, 2025]
 
 - leader_id: lula
   leader_name: Luiz Inácio Lula da Silva
@@ -83,7 +83,7 @@
   trips_pages:
     - title: List of international presidential trips made by Luiz Inácio Lula da Silva
       language: en
-      years: [2025]
+      years: [2024, 2025]
 
 - leader_id: prabowo
   leader_name: Prabowo Subianto
@@ -95,7 +95,7 @@
   trips_pages:
     - title: List of international presidential trips made by Prabowo Subianto
       language: en
-      years: [2025]
+      years: [2024, 2025]
 
 - leader_id: milei
   leader_name: Javier Milei
@@ -107,7 +107,7 @@
   trips_pages:
     - title: List of international presidential trips made by Javier Milei
       language: en
-      years: [2025]
+      years: [2024, 2025]
 
 - leader_id: ramaphosa
   leader_name: Cyril Ramaphosa
@@ -119,7 +119,7 @@
   trips_pages:
     - title: List of international presidential trips made by Cyril Ramaphosa
       language: en
-      years: [2025]
+      years: [2024, 2025]
 
 - leader_id: marcos
   leader_name: Bongbong Marcos
@@ -131,7 +131,7 @@
   trips_pages:
     - title: List of international presidential trips made by Bongbong Marcos
       language: en
-      years: [2025]
+      years: [2024, 2025]
 
 - leader_id: sisi
   leader_name: Abdel Fattah el-Sisi
@@ -143,7 +143,7 @@
   trips_pages:
     - title: List of international presidential trips made by Abdel Fattah el-Sisi
       language: en
-      years: [2025]
+      years: [2024, 2025]
 
 - leader_id: al_sharaa
   leader_name: Ahmed al-Sharaa
@@ -155,7 +155,7 @@
   trips_pages:
     - title: List of international presidential trips made by Ahmed al-Sharaa
       language: en
-      years: [2025]
+      years: [2024, 2025]
 
 - leader_id: lee_jae_myung
   leader_name: Lee Jae Myung
@@ -167,4 +167,4 @@
   trips_pages:
     - title: List of international presidential trips made by Lee Jae Myung
       language: en
-      years: [2025]
+      years: [2024, 2025]

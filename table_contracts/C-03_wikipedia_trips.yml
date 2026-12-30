@@ -5,7 +5,7 @@ description: Rendered HTML returned by the MediaWiki parse API, before local par
 inventory: ingestion/config/leaders.yaml
 scope:
   status: Initial inventory, Macron only; extend after the team confirms the leaders in scope.
-  years: [2025]
+  years: [2024, 2025]
 storage:
   path: data/raw/wikipedia/{leader_id}/{language}/{page_id}/{revision_id}/
   files:

@@ -32,4 +32,10 @@ LEFT JOIN dim_country c1
 LEFT JOIN dim_country c2
        ON c2.cameo_code = e.actor2_country_code
 LEFT JOIN dim_event_type t
-       ON t.cameo_code = e.event_code;
+       ON t.cameo_code = e.event_code
+LEFT JOIN article_relevance_cache relevance
+       ON relevance.url_key = trim(e.source_url)
+WHERE e.num_sources IS DISTINCT FROM 1
+   OR e.source_url IS NULL
+   OR trim(e.source_url) = ''
+   OR coalesce(relevance.decision, 'keep') <> 'discard';
