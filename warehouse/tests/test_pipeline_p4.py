@@ -53,10 +53,10 @@ INSERT INTO stg_gdelt_event VALUES (DATE '2025-03-11', 'FRA', 'JPN', '042');
 # Stand-in for P2-09: the events of the France-Japan pair.
 FACT_GDELT_EVENT = """
 INSERT INTO fact_gdelt_event VALUES
-    (1, DATE '2025-03-11', 1, 2, 1, 'u1', 1.0, 2.0, 5, 1, 1.0),     -- during the visit: in no window
-    (2, DATE '2025-03-01', 1, 2, 1, 'u2', 1.0, 2.0, 5, 1, 1.0),     -- PRE, cooperative
-    (3, DATE '2025-03-05', 2, 1, 2, 'u3', -5.0, -4.0, 5, 1, 1.0),   -- PRE, conflict
-    (4, DATE '2025-03-20', 2, 1, 1, 'u4', 3.0, 1.0, 5, 1, 1.0);     -- POST, cooperative
+    (1, DATE '2025-03-11', 1, 2, 1, 'u1', 1.0, 2.0, 5, 1),     -- during the visit: in no window
+    (2, DATE '2025-03-01', 1, 2, 1, 'u2', 1.0, 2.0, 5, 1),     -- PRE, cooperative
+    (3, DATE '2025-03-05', 2, 1, 2, 'u3', -5.0, -4.0, 5, 1),   -- PRE, conflict
+    (4, DATE '2025-03-20', 2, 1, 1, 'u4', 3.0, 1.0, 5, 1);     -- POST, cooperative
 """
 
 # visit, n_pre, n_post, coop_pre, coop_post, d_coop, tone_pre, tone_post, d_tone,

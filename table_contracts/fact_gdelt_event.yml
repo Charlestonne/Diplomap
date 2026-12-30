@@ -52,10 +52,6 @@ columns:
     type: INTEGER
     nullable: false
     description: Distinct outlets (MentionSourceName) that mentioned the event from its day to 30 days after it, one or more.
-  - name: weight
-    type: DOUBLE
-    nullable: false
-    description: Square root of media_count, strictly positive. Weight of the event in the weighted visit KPIs.
 business_rules:
   - Duplicates of GLOBALEVENTID are removed and counted by the quality gate.
   - Events with a blank actor country code cannot form a country pair and are excluded; the exclusion rate must be published in the quality report.

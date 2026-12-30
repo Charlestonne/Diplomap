@@ -13,10 +13,7 @@ SELECT e.gdelt_event_id,
        e.goldstein_scale,
        e.avg_tone,
        e.num_mentions,
-       m.media_count,
-       -- Square root: an event covered by more outlets weighs more, but less than in proportion,
-       -- so that a few heavily covered events do not carry a whole visit window on their own.
-       sqrt(m.media_count)                               AS weight
+       m.media_count
 FROM stg_gdelt_event e
 LEFT JOIN (
     -- Distinct outlets that mentioned the event within 30 days (stg_gdelt_mention is already bounded).

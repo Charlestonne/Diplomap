@@ -100,8 +100,7 @@ HIDDEN_OR_RENAMED = {
         "actor1_country_key": "renamed: nested as actor1_country (iso3_code, country_name)",
         "actor2_country_key": "renamed: nested as actor2_country (iso3_code, country_name)",
         "event_type_key": "hidden: surrogate key; cameo_code and is_cooperative are exposed",
-        "media_count": "hidden: input of the weighted KPIs, not served yet",
-        "weight": "hidden: input of the weighted KPIs, not served yet",
+        "media_count": "hidden: number of outlets, not served yet",
     },
     "v_kpi_visit": {
         column: "hidden: GDELT outage flag, not served until the API and front end show it"

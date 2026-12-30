@@ -72,9 +72,11 @@ INSERT OR REPLACE INTO quality_rule VALUES
 ('gdelt_12_event_type_dimension_missing', 'stg_fact_gdelt', 'P2', 'CAMEO event code is not present in dim_event_type',
     $$event_type_key IS NULL$$),
 ('gdelt_14_media_count_missing', 'stg_fact_gdelt', 'P2', 'No outlet mentioned the event (no row in stg_gdelt_mention)',
-    $$media_count IS NULL OR media_count < 1$$),
-('gdelt_15_weight_invalid', 'stg_fact_gdelt', 'P2', 'Weight missing or not strictly positive',
-    $$weight IS NULL OR weight <= 0$$);
+    $$media_count IS NULL OR media_count < 1$$);
+
+-- Removed rules. quality_rule is copied from the published warehouse at each build, so a removed rule must be
+-- deleted explicitly, or the gate would still run it against a column that no longer exists.
+DELETE FROM quality_rule WHERE rule_id IN ('gdelt_15_weight_invalid');
 
 -- GDELT mentions (P2), on stg_gdelt_mention: a mention seen before its event, or more than 30 days after it, would
 -- count coverage outside the span used for every other event.

@@ -320,7 +320,7 @@ with DAG(
                     INSERT INTO fact_gdelt_event
                     SELECT gdelt_event_id, resolved_date_key, actor1_country_key,
                            actor2_country_key, event_type_key, source_url,
-                           goldstein_scale, avg_tone, num_mentions, media_count, weight
+                           goldstein_scale, avg_tone, num_mentions, media_count
                     FROM stg_fact_gdelt
                     """
                 )

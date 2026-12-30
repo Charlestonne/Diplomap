@@ -48,20 +48,20 @@ INSERT INTO fact_visit VALUES
     (5, 2, 2, 1, DATE '2025-04-15', DATE '2025-04-15', 1, FALSE, FALSE, FALSE, 1, 1,
      DATE '2025-03-31', DATE '2025-04-14', DATE '2025-04-16', DATE '2025-04-30');
 INSERT INTO fact_gdelt_event VALUES
-    (101, DATE '2025-02-23', 1, 2, 1, 'u101', 1.0, 2.0, 3, 1, 1.0),   -- first day of PRE of visit 1
-    (102, DATE '2025-02-22', 1, 2, 1, 'u102', 1.0, 2.0, 3, 1, 1.0),   -- one day too early
-    (103, DATE '2025-03-11', 2, 1, 2, 'u103', -5.0, -3.0, 2, 1, 1.0), -- during visit 1: no window (and PRE of visit 2)
-    (104, DATE '2025-03-15', 2, 1, 1, 'u104', 1.0, 1.0, 2, 1, 1.0),   -- POST of 1 and PRE of 2, reversed pair
-    (105, DATE '2025-03-27', 1, 2, 2, 'u105', -5.0, -1.0, 2, 1, 1.0), -- last day of POST of 1, POST of 2
-    (106, DATE '2025-03-15', 1, 4, 1, 'u106', 1.0, 1.0, 2, 1, 1.0),   -- France-Italy: not the pair
-    (107, DATE '2025-05-12', 3, 1, 1, 'u107', 1.0, 1.0, 2, 1, 1.0),   -- POST of multilateral visit 3
-    (108, DATE '2025-05-12', 3, 4, 1, 'u108', 1.0, 1.0, 2, 1, 1.0);   -- Germany-Italy: another participant, not kept
+    (101, DATE '2025-02-23', 1, 2, 1, 'u101', 1.0, 2.0, 3, 1),   -- first day of PRE of visit 1
+    (102, DATE '2025-02-22', 1, 2, 1, 'u102', 1.0, 2.0, 3, 1),   -- one day too early
+    (103, DATE '2025-03-11', 2, 1, 2, 'u103', -5.0, -3.0, 2, 1), -- during visit 1: no window (and PRE of visit 2)
+    (104, DATE '2025-03-15', 2, 1, 1, 'u104', 1.0, 1.0, 2, 1),   -- POST of 1 and PRE of 2, reversed pair
+    (105, DATE '2025-03-27', 1, 2, 2, 'u105', -5.0, -1.0, 2, 1), -- last day of POST of 1, POST of 2
+    (106, DATE '2025-03-15', 1, 4, 1, 'u106', 1.0, 1.0, 2, 1),   -- France-Italy: not the pair
+    (107, DATE '2025-05-12', 3, 1, 1, 'u107', 1.0, 1.0, 2, 1),   -- POST of multilateral visit 3
+    (108, DATE '2025-05-12', 3, 4, 1, 'u108', 1.0, 1.0, 2, 1);   -- Germany-Italy: another participant, not kept
 -- Visit 5: two events a day, PRE 04-10..04-14 (conflict, Goldstein -5, tone -2),
 --          POST 04-16..04-20 (cooperation, Goldstein 1, tone 3).
 INSERT INTO fact_gdelt_event
-SELECT 200 + i, DATE '2025-04-10' + ((i - 1) // 2)::INTEGER, 2, 1, 2, NULL, -5.0, -2.0, 2, 1, 1.0 FROM range(1, 11) AS t(i);
+SELECT 200 + i, DATE '2025-04-10' + ((i - 1) // 2)::INTEGER, 2, 1, 2, NULL, -5.0, -2.0, 2, 1 FROM range(1, 11) AS t(i);
 INSERT INTO fact_gdelt_event
-SELECT 210 + i, DATE '2025-04-16' + ((i - 1) // 2)::INTEGER, 1, 2, 1, NULL, 1.0, 3.0, 2, 1, 1.0 FROM range(1, 11) AS t(i);
+SELECT 210 + i, DATE '2025-04-16' + ((i - 1) // 2)::INTEGER, 1, 2, 1, NULL, 1.0, 3.0, 2, 1 FROM range(1, 11) AS t(i);
 """
 
 # Computed by hand, visits 1 to 4: (visit_key, gdelt_event_id, window, day_offset)

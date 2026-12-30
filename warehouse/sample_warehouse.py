@@ -62,8 +62,7 @@ SELECT id, event_date, a1, a2,
        CASE WHEN id % 3 = 0 THEN -5.0 ELSE 3.0 END,
        -1.0 - (id % 4),
        1 + (id % 5),
-       1 + (id % 5),
-       sqrt(1 + (id % 5))
+       1 + (id % 5)
 FROM numbered;
 """
 

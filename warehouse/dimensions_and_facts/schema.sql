@@ -110,6 +110,5 @@ CREATE TABLE fact_gdelt_event (
     avg_tone            DOUBLE  NOT NULL CHECK (avg_tone BETWEEN -100 AND 100),
     num_mentions        INTEGER NOT NULL CHECK (num_mentions >= 0),  /* first 15 minutes only: informative */
     media_count         INTEGER NOT NULL CHECK (media_count >= 1),   /* distinct outlets within 30 days */
-    weight              DOUBLE  NOT NULL CHECK (weight > 0),         /* sqrt(media_count), for the weighted KPIs */
     CHECK (actor1_country_key <> actor2_country_key)
 );

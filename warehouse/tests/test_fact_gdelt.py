@@ -7,11 +7,10 @@ Run from the repository root:
 Requires: duckdb, psutil, pytest.
 
 Two events go through the real event and mention staging: event 1 is mentioned by three articles of two outlets,
-event 2 by none. media_count counts outlets, weight is its square root, and the gate quarantines an event without
-any mention, a non-positive weight, and a mention outside the 30-day window.
+event 2 by none. media_count counts outlets, and the gate quarantines an event without any mention and a mention
+outside the 30-day window.
 """
 
-import math
 from pathlib import Path
 
 import duckdb
@@ -69,14 +68,14 @@ def build():
     return connection
 
 
-def test_media_count_counts_outlets_and_weight_is_its_square_root():
+def test_media_count_counts_outlets():
     connection = build()
     connection.execute((WAREHOUSE / "dimensions_and_facts" / "fact_gdelt.sql").read_text())
 
     rows = connection.execute(
-        "SELECT gdelt_event_id, num_mentions, media_count, weight FROM stg_fact_gdelt ORDER BY 1"
+        "SELECT gdelt_event_id, num_mentions, media_count FROM stg_fact_gdelt ORDER BY 1"
     ).fetchall()
-    assert rows == [(1, 1, 2, math.sqrt(2)), (2, 1, None, None)]
+    assert rows == [(1, 1, 2), (2, 1, None)]
 
 
 def test_mention_keeps_one_row_per_article_with_its_highest_confidence():
@@ -88,7 +87,7 @@ def test_mention_keeps_one_row_per_article_with_its_highest_confidence():
     assert rows == [("https://bbc.co.uk/c", 30), ("https://lemonde.fr/a", 90), ("https://lemonde.fr/b", 30)]
 
 
-def test_gate_quarantines_unmentioned_events_bad_weights_and_out_of_window_mentions():
+def test_gate_quarantines_unmentioned_events_and_out_of_window_mentions():
     connection = build()
     # Built rows are already inside the window: break one by hand, as a rerun on bad data would.
     connection.execute(
@@ -97,10 +96,6 @@ def test_gate_quarantines_unmentioned_events_bad_weights_and_out_of_window_menti
     )
     gate.run(connection, ["stg_gdelt_mention"])
     connection.execute((WAREHOUSE / "dimensions_and_facts" / "fact_gdelt.sql").read_text())
-    connection.execute(
-        "INSERT INTO stg_fact_gdelt SELECT * REPLACE (3 AS gdelt_event_id, 0.0 AS weight) "
-        "FROM stg_fact_gdelt WHERE gdelt_event_id = 1"
-    )
 
     gate.run(connection, ["stg_fact_gdelt"])
 
@@ -112,5 +107,18 @@ def test_gate_quarantines_unmentioned_events_bad_weights_and_out_of_window_menti
     assert quarantined == [
         ("gdelt_13_mention_outside_window", "1"),
         ("gdelt_14_media_count_missing", "2"),
-        ("gdelt_15_weight_invalid", "3"),
     ]
+
+
+def test_a_removed_rule_copied_from_an_older_warehouse_is_deleted():
+    """quality_rule is copied from the published warehouse: a removed rule must not survive the copy."""
+    connection = build()
+    connection.execute((WAREHOUSE / "quality_gate" / "checks.sql").read_text())
+    connection.execute(
+        "INSERT INTO quality_rule VALUES ('gdelt_15_weight_invalid', 'stg_fact_gdelt', 'P2', 'old', 'weight <= 0')"
+    )
+    connection.execute((WAREHOUSE / "dimensions_and_facts" / "fact_gdelt.sql").read_text())
+
+    results = gate.run(connection, ["stg_fact_gdelt"])
+
+    assert "gdelt_15_weight_invalid" not in {result["rule_id"] for result in results}
