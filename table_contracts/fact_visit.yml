@@ -93,8 +93,6 @@ business_rules:
   - Windows are fixed at 15 days; the DDL enforces the arithmetic. Window overlap between visits is a derived property, handled in the KPI layer.
   - visitor_country_key must differ from host_country_key.
   - visitor_country_key should equal the represented_country_key of the leader version (holds by construction, see below).
-  - Scope is the analysis period (start date from 2024-12-17 to 2025-03-14), checked by the quality gate.
+  - Scope is the analysis period: start and end dates from 2024-12-17 to 2025-03-14, checked by the quality gate (visit_05), so that both 15-day windows fall inside dim_date.
   - leader_key is the dim_leader version valid on the start date; visitor_country_key is the represented_country_key of that version, so the cross-table rule holds by construction.
   - Loaded by warehouse/dimensions_and_facts/build_facts.py from stg_visit (P3, columns listed in fact_visit.sql); invalid rows are quarantined by the visit_* rules of warehouse/quality_gate/checks.sql.
-open_questions:
-  - GDELT is ingested only from 2024-12-17 through 2025-03-14 for now, so we'll have to download more data to have all the 15-day windows for visits starting before 2024-12-17 or ending after 2025-03-14. 

@@ -4,8 +4,9 @@ layer: production
 scd_type: static
 grain: One row per calendar day.
 description: >
-  Static calendar from 2024-12-17 to 2025-07-15. Wikipedia visit starts are
-  selected from 2024-12-17 through 2025-03-14.
+  Static calendar of the analysis period (ingestion/config/analysis.yaml, 2024-12-17 to 2025-03-14)
+  widened by its window_days (15) on each side: 2024-12-02 to 2025-03-29, so that every PRE and POST
+  window of a visit of the period is covered. GDELT events are kept over the same span (R2).
 sources: [Generated]
 primary_key: [date_key]
 columns:
