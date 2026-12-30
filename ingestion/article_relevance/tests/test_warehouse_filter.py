@@ -15,10 +15,22 @@ from ingestion.article_relevance.classifier import (
 from ingestion.article_relevance.fetcher import ArticleFetchResult
 
 
+MENTION_DDL = """
+CREATE TABLE stg_gdelt_mention (
+    gdelt_event_id BIGINT,
+    mention_time TIMESTAMP,
+    source_name VARCHAR,
+    mention_url VARCHAR,
+    mention_type INTEGER
+)
+"""
+
+
 def _add_visit_window(connection: duckdb.DuckDBPyConnection) -> None:
-    """Put every event of stg_gdelt_event in the PRE window of one FRA -> DEU visit.
+    """Put every event of stg_gdelt_event in the PRE window of one FRA -> DEU visit, with no mention.
 
     The classifier only reads events of a visit window; tests that are not about that rule get one that covers them all.
+    Events get an id from their row number; rows inserted afterwards give their own.
     """
     connection.execute(
         "ALTER TABLE stg_gdelt_event ADD COLUMN actor1_country_code VARCHAR DEFAULT 'FRA'"
@@ -29,6 +41,9 @@ def _add_visit_window(connection: duckdb.DuckDBPyConnection) -> None:
     connection.execute(
         "ALTER TABLE stg_gdelt_event ADD COLUMN event_date DATE DEFAULT DATE '2025-01-05'"
     )
+    connection.execute("ALTER TABLE stg_gdelt_event ADD COLUMN gdelt_event_id BIGINT")
+    connection.execute("UPDATE stg_gdelt_event SET gdelt_event_id = rowid + 1")
+    connection.execute(MENTION_DDL)
     connection.execute(
         "CREATE TABLE dim_country AS "
         "SELECT * FROM (VALUES (1, 'FRA'), (2, 'DEU'), (3, 'ITA')) AS t(country_key, cameo_code)"
@@ -67,7 +82,7 @@ def _create_build_database(path: Path) -> None:
         _add_visit_window(connection)
 
 
-def test_classifies_unique_single_source_urls_and_caches_results(
+def test_classifies_unique_article_urls_and_caches_results(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -114,14 +129,17 @@ def test_classifies_unique_single_source_urls_and_caches_results(
         fetch_delay_seconds=0,
     )
 
-    assert summary["eligible_urls"] == 2
-    assert summary["new_classifications"] == 2
+    # The two events with the same URL share one classification; the event with several sources is classified too.
+    assert summary["events"] == 4
+    assert summary["eligible_urls"] == 3
+    assert summary["new_classifications"] == 3
     assert summary["cache_hits"] == 0
     assert summary["url_only"] == 1
     assert summary["fetch_failures"] == 1
     assert sorted(fetched_urls) == [
         "https://example.test/discard",
         "https://example.test/keep",
+        "https://example.test/multiple-sources",
     ]
     assert sorted(classified_urls) == sorted(fetched_urls)
 
@@ -132,11 +150,15 @@ def test_classifies_unique_single_source_urls_and_caches_results(
         ).fetchall() == [
             ("https://example.test/discard", "discard", "url_only"),
             ("https://example.test/keep", "keep", "full_text"),
+            ("https://example.test/multiple-sources", "keep", "full_text"),
         ]
+        assert connection.execute(
+            "SELECT gdelt_event_id, decision FROM event_relevance ORDER BY gdelt_event_id"
+        ).fetchall() == [(1, "keep"), (2, "keep"), (3, "discard"), (4, "keep")]
     with duckdb.connect(str(cache_path), read_only=True) as connection:
         assert connection.execute(
             "SELECT count(*) FROM article_relevance_cache"
-        ).fetchone()[0] == 2
+        ).fetchone()[0] == 3
 
 
 def test_reuses_persistent_cache_on_later_build(
@@ -158,7 +180,9 @@ def test_reuses_persistent_cache_on_later_build(
                 ('https://example.test/keep', 'https://example.test/keep',
                  'qwen3.5:4b', 'article-relevance-v1', 'keep', 'full_text', 'ok'),
                 ('https://example.test/discard', 'https://example.test/discard',
-                 'qwen3.5:4b', 'article-relevance-v1', 'discard', 'url_only', 'http_error')
+                 'qwen3.5:4b', 'article-relevance-v1', 'discard', 'url_only', 'http_error'),
+                ('https://example.test/multiple-sources', 'https://example.test/multiple-sources',
+                 'qwen3.5:4b', 'article-relevance-v1', 'keep', 'full_text', 'ok')
             """
         )
 
@@ -184,9 +208,9 @@ def test_reuses_persistent_cache_on_later_build(
         fetch_delay_seconds=0,
     )
 
-    assert summary["cache_hits"] == 2
+    assert summary["cache_hits"] == 3
     assert summary["new_classifications"] == 0
-    assert summary["active_cache_rows"] == 2
+    assert summary["active_cache_rows"] == 3
 
 
 def test_resumes_completed_classifications_after_interruption(
@@ -217,7 +241,7 @@ def test_resumes_completed_classifications_after_interruption(
     def fail_during_classification(**kwargs) -> Classification:
         url = kwargs["article"].source_url
         calls.append(url)
-        if len(calls) == 2:
+        if len(calls) >= 2:  # Every call after the first, whichever URLs were already in flight.
             raise OllamaUnavailableError("Ollama became unavailable")
         return Classification("keep")
 
@@ -261,8 +285,8 @@ def test_resumes_completed_classifications_after_interruption(
     )
 
     assert summary["cache_hits"] == 1
-    assert summary["new_classifications"] == 1
-    assert len(calls) == 1
+    assert summary["new_classifications"] == 2
+    assert len(calls) == 2
 
 
 def test_unavailable_ollama_fails_before_fetching_or_classifying(
@@ -505,12 +529,12 @@ def test_classifies_only_events_in_a_visit_window(
         connection.execute(
             """
             INSERT INTO stg_gdelt_event VALUES
-                ('https://example.test/pre',         1, 'FRA', 'DEU', DATE '2025-01-05'),
-                ('https://example.test/post-host-first', 1, 'DEU', 'FRA', DATE '2025-01-20'),
-                ('https://example.test/visit-day',   1, 'FRA', 'DEU', DATE '2025-01-16'),
-                ('https://example.test/too-late',    1, 'FRA', 'DEU', DATE '2025-02-10'),
-                ('https://example.test/other-pair',  1, 'FRA', 'ITA', DATE '2025-01-05'),
-                ('https://example.test/no-country',  1, NULL,  'DEU', DATE '2025-01-05')
+                ('https://example.test/pre',         1, 'FRA', 'DEU', DATE '2025-01-05', 1),
+                ('https://example.test/post-host-first', 1, 'DEU', 'FRA', DATE '2025-01-20', 2),
+                ('https://example.test/visit-day',   1, 'FRA', 'DEU', DATE '2025-01-16', 3),
+                ('https://example.test/too-late',    1, 'FRA', 'DEU', DATE '2025-02-10', 4),
+                ('https://example.test/other-pair',  1, 'FRA', 'ITA', DATE '2025-01-05', 5),
+                ('https://example.test/no-country',  1, NULL,  'DEU', DATE '2025-01-05', 6)
             """
         )
     fetched_urls: list[str] = []
@@ -552,3 +576,135 @@ def test_classifies_only_events_in_a_visit_window(
             ("https://example.test/post-host-first",),
             ("https://example.test/pre",),
         ]
+
+
+def _keep_everything(monkeypatch: pytest.MonkeyPatch, fetched_urls: list[str]) -> None:
+    monkeypatch.setattr(warehouse_filter, "check_model_available", lambda *_args: None)
+
+    def fake_fetch(url: str, **_kwargs) -> ArticleFetchResult:
+        fetched_urls.append(url)
+        return ArticleFetchResult(
+            requested_url=url, final_url=url, status="ok", title="Story", text="Article text. " * 30
+        )
+
+    monkeypatch.setattr(warehouse_filter, "fetch_article", fake_fetch)
+    monkeypatch.setattr(warehouse_filter, "classify_article", lambda **_kwargs: Classification("keep"))
+
+
+def test_selects_source_url_then_oldest_mentions_of_distinct_outlets(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    build_path = tmp_path / "build.duckdb"
+    cache_path = tmp_path / "article_relevance_cache.duckdb"
+    with duckdb.connect(str(build_path)) as connection:
+        connection.execute("CREATE TABLE stg_gdelt_event (source_url VARCHAR, num_sources INTEGER)")
+        connection.execute("INSERT INTO stg_gdelt_event VALUES ('https://www.a.test/source', 5)")
+        _add_visit_window(connection)
+        connection.execute(
+            """
+            INSERT INTO stg_gdelt_mention VALUES
+                -- SOURCEURL is also a mention: it is not counted twice and its outlet is taken.
+                (1, TIMESTAMP '2025-01-05 12:00', 'a.test', 'https://www.a.test/source', 1),
+                (1, TIMESTAMP '2025-01-05 08:00', 'a.test', 'https://www.a.test/other-story', 1),
+                (1, TIMESTAMP '2025-01-05 09:00', 'b.test', 'https://b.test/oldest', 1),
+                (1, TIMESTAMP '2025-01-05 10:00', 'b.test', 'https://b.test/second-of-b', 1),
+                (1, TIMESTAMP '2025-01-05 11:00', 'c.test', 'https://c.test/next', 1),
+                (1, TIMESTAMP '2025-01-05 13:00', 'd.test', 'https://d.test/beyond-the-cap', 1),
+                (1, TIMESTAMP '2025-01-05 07:00', 'e.test', 'not a web mention', 2)
+            """
+        )
+    fetched_urls: list[str] = []
+    _keep_everything(monkeypatch, fetched_urls)
+
+    summary = warehouse_filter.classify_staging_articles(
+        database_path=build_path,
+        cache_database_path=cache_path,
+        fetch_delay_seconds=0,
+    )
+
+    assert summary["event_articles"] == 3
+    assert sorted(fetched_urls) == [
+        "https://b.test/oldest",
+        "https://c.test/next",
+        "https://www.a.test/source",
+    ]
+    with duckdb.connect(str(build_path), read_only=True) as connection:
+        assert connection.execute(
+            "SELECT article_rank, outlet, url_key FROM event_article ORDER BY article_rank"
+        ).fetchall() == [
+            (1, "a.test", "https://www.a.test/source"),
+            (2, "b.test", "https://b.test/oldest"),
+            (3, "c.test", "https://c.test/next"),
+        ]
+        assert connection.execute(
+            "SELECT n_articles, decision, decision_basis FROM event_relevance"
+        ).fetchall() == [(3, "keep", "full_text")]
+
+
+def test_max_articles_per_event_caps_the_selection(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    build_path = tmp_path / "build.duckdb"
+    cache_path = tmp_path / "article_relevance_cache.duckdb"
+    with duckdb.connect(str(build_path)) as connection:
+        connection.execute("CREATE TABLE stg_gdelt_event (source_url VARCHAR, num_sources INTEGER)")
+        # No SOURCEURL: the articles come from the mentions alone.
+        connection.execute("INSERT INTO stg_gdelt_event VALUES (NULL, 2)")
+        _add_visit_window(connection)
+        connection.execute(
+            """
+            INSERT INTO stg_gdelt_mention VALUES
+                (1, TIMESTAMP '2025-01-05 09:00', 'b.test', 'https://b.test/story', 1),
+                (1, TIMESTAMP '2025-01-05 08:00', 'a.test', 'https://a.test/story', 1)
+            """
+        )
+    fetched_urls: list[str] = []
+    _keep_everything(monkeypatch, fetched_urls)
+
+    summary = warehouse_filter.classify_staging_articles(
+        database_path=build_path,
+        cache_database_path=cache_path,
+        fetch_delay_seconds=0,
+        max_articles_per_event=1,
+    )
+
+    assert summary["event_articles"] == 1
+    assert fetched_urls == ["https://a.test/story"]
+
+
+@pytest.mark.parametrize(
+    ("articles", "decision", "basis"),
+    [
+        # One full-text keep is enough, whatever the other articles say.
+        ([("discard", "full_text"), ("keep", "full_text"), ("discard", "url_only")], "keep", "full_text"),
+        # The text outranks a guess from the URL: a full-text discard beats a URL-only keep.
+        ([("discard", "full_text"), ("keep", "url_only")], "discard", "full_text"),
+        # URLs only: one keep keeps the event; it is discarded only when every article is.
+        ([("discard", "url_only"), ("keep", "url_only")], "keep", "url_only"),
+        ([("discard", "url_only"), ("discard", "url_only")], "discard", "url_only"),
+    ],
+)
+def test_event_decision_aggregates_its_articles(
+    articles: list[tuple[str, str]],
+    decision: str,
+    basis: str,
+) -> None:
+    with duckdb.connect(":memory:") as connection:
+        connection.execute("CREATE TABLE event_article (gdelt_event_id BIGINT, url_key VARCHAR)")
+        connection.execute(
+            "CREATE TABLE article_relevance_cache (url_key VARCHAR, decision VARCHAR, decision_basis VARCHAR)"
+        )
+        for position, (article_decision, article_basis) in enumerate(articles):
+            url = f"https://example.test/{position}"
+            connection.execute("INSERT INTO event_article VALUES (1, ?)", [url])
+            connection.execute(
+                "INSERT INTO article_relevance_cache VALUES (?, ?, ?)", [url, article_decision, article_basis]
+            )
+
+        connection.execute(warehouse_filter.EVENT_RELEVANCE_SQL)
+
+        assert connection.execute(
+            "SELECT n_articles, decision, decision_basis FROM event_relevance"
+        ).fetchall() == [(len(articles), decision, basis)]

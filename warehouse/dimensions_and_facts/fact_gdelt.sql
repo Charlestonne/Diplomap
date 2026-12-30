@@ -1,4 +1,4 @@
--- stg_gdelt_event + stg_gdelt_mention + conformed dimensions -> candidate rows for fact_gdelt_event.
+-- stg_gdelt_event + stg_gdelt_mention + event_relevance + conformed dimensions -> candidate rows for fact_gdelt_event.
 -- Missing dimension keys and events without any mention remain NULL so the quality gate can quarantine them
 -- with an explicit reason instead of silently dropping the event.
 
@@ -33,9 +33,8 @@ LEFT JOIN dim_country c2
        ON c2.cameo_code = e.actor2_country_code
 LEFT JOIN dim_event_type t
        ON t.cameo_code = e.event_code
-LEFT JOIN article_relevance_cache relevance
-       ON relevance.url_key = trim(e.source_url)
-WHERE e.num_sources IS DISTINCT FROM 1
-   OR e.source_url IS NULL
-   OR trim(e.source_url) = ''
-   OR coalesce(relevance.decision, 'keep') <> 'discard';
+-- The LLM decision of the event, aggregated over its articles. Events without a decision (no article, or outside every
+-- visit window) are kept.
+LEFT JOIN event_relevance relevance
+       ON relevance.gdelt_event_id = e.gdelt_event_id
+WHERE coalesce(relevance.decision, 'keep') <> 'discard';

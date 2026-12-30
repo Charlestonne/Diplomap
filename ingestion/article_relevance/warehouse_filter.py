@@ -1,4 +1,4 @@
-"""Classify one-source GDELT article URLs of the visit windows and persist decisions for the warehouse."""
+"""Classify the articles of the GDELT events of the visit windows and persist decisions for the warehouse."""
 
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_CACHE_DATABASE = Path("/data/warehouse/article_relevance_cache.duckdb")
 DEFAULT_FETCH_WORKERS = 4
 DEFAULT_CLASSIFICATION_WORKERS = 2
+DEFAULT_MAX_ARTICLES_PER_EVENT = 3
 PROGRESS_INTERVAL = 25
 
 CACHE_TABLE_DDL = """
@@ -48,25 +49,100 @@ CREATE TABLE IF NOT EXISTS article_relevance_cache (
 """
 
 
-# Article URLs worth classifying: single-source events that fall in a visit window, attributed as v_visit_event does
-# (visitor-host pair in either direction, date in the PRE or POST window). The KPIs only read those events, so
-# classifying the rest of stg_gdelt_event would only cost time. Needs dim_country and fact_visit in the build file.
-ELIGIBLE_URLS_SQL = """
-SELECT DISTINCT trim(e.source_url) AS url_key
+# Events whose articles are worth classifying: the events of a visit window, attributed as v_visit_event does
+# (visitor-host pair in either direction, date in the PRE or POST window), whatever their number of sources. The KPIs
+# only read those events, so classifying the rest of stg_gdelt_event would only cost time.
+WINDOW_EVENTS_SQL = """
+SELECT e.gdelt_event_id, e.source_url
 FROM stg_gdelt_event AS e
 JOIN dim_country AS c1 ON c1.cameo_code = e.actor1_country_code
 JOIN dim_country AS c2 ON c2.cameo_code = e.actor2_country_code
-WHERE e.num_sources = 1
-  AND e.source_url IS NOT NULL
-  AND trim(e.source_url) <> ''
-  AND EXISTS (
-      SELECT 1
-      FROM fact_visit AS v
-      WHERE ((c1.country_key = v.visitor_country_key AND c2.country_key = v.host_country_key)
-          OR (c1.country_key = v.host_country_key    AND c2.country_key = v.visitor_country_key))
-        AND (e.event_date BETWEEN v.pre_window_start  AND v.pre_window_end
-          OR e.event_date BETWEEN v.post_window_start AND v.post_window_end)
-  )
+WHERE EXISTS (
+    SELECT 1
+    FROM fact_visit AS v
+    WHERE ((c1.country_key = v.visitor_country_key AND c2.country_key = v.host_country_key)
+        OR (c1.country_key = v.host_country_key    AND c2.country_key = v.visitor_country_key))
+      AND (e.event_date BETWEEN v.pre_window_start  AND v.pre_window_end
+        OR e.event_date BETWEEN v.post_window_start AND v.post_window_end)
+)
+"""
+
+# Up to max_articles_per_event articles per window event: its SOURCEURL first, then the articles of stg_gdelt_mention
+# from the oldest, one per outlet. Writes event_article (gdelt_event_id, url_key, outlet, article_rank) into the build
+# file; needs stg_gdelt_mention, dim_country and fact_visit.
+EVENT_ARTICLE_SQL = f"""
+CREATE OR REPLACE TABLE event_article AS
+WITH window_events AS ({WINDOW_EVENTS_SQL}),
+candidates AS (
+    SELECT gdelt_event_id, trim(source_url) AS url_key, NULL::VARCHAR AS source_name,
+           0 AS priority, NULL::TIMESTAMP AS mention_time
+    FROM window_events
+    WHERE source_url IS NOT NULL AND trim(source_url) <> ''
+    UNION ALL
+    SELECT m.gdelt_event_id, trim(m.mention_url), m.source_name, 1, m.mention_time
+    FROM stg_gdelt_mention AS m
+    JOIN window_events AS w ON w.gdelt_event_id = m.gdelt_event_id
+    WHERE m.mention_type = 1  -- web: the identifier is a URL
+      AND m.mention_url IS NOT NULL AND trim(m.mention_url) <> ''
+),
+by_url AS (
+    -- SOURCEURL is usually one of the mentions too: one row per article, which takes the outlet of its mention.
+    SELECT gdelt_event_id, url_key, max(source_name) AS source_name,
+           min(priority) AS priority, min(mention_time) AS mention_time
+    FROM candidates
+    GROUP BY gdelt_event_id, url_key
+),
+by_outlet AS (
+    SELECT gdelt_event_id, url_key, priority, mention_time,
+           coalesce(
+               lower(source_name),
+               regexp_replace(
+                   regexp_extract(lower(url_key), '^https?://(?:[^/@]+@)?([^/:?#]+)', 1),
+                   '^www[.]', ''
+               )
+           ) AS outlet
+    FROM by_url
+),
+one_per_outlet AS (
+    SELECT *
+    FROM by_outlet
+    QUALIFY row_number() OVER (
+        PARTITION BY gdelt_event_id, outlet ORDER BY priority, mention_time NULLS LAST, url_key
+    ) = 1
+)
+SELECT gdelt_event_id, url_key, outlet,
+       row_number() OVER (
+           PARTITION BY gdelt_event_id ORDER BY priority, mention_time NULLS LAST, url_key
+       ) AS article_rank
+FROM one_per_outlet
+QUALIFY article_rank <= $max_articles
+"""
+
+# One decision per event from the decisions of its articles. A decision read from the article text outranks one guessed
+# from the URL alone: one full-text keep keeps the event; otherwise one full-text discard discards it; with URLs only,
+# the event is discarded only when every article is. Needs event_article and article_relevance_cache in the build file.
+EVENT_RELEVANCE_SQL = """
+CREATE OR REPLACE TABLE event_relevance AS
+WITH counts AS (
+    SELECT a.gdelt_event_id,
+           count(*)                                                                      AS n_articles,
+           count(*) FILTER (WHERE r.decision_basis = 'full_text' AND r.decision = 'keep')    AS n_full_text_keep,
+           count(*) FILTER (WHERE r.decision_basis = 'full_text' AND r.decision = 'discard') AS n_full_text_discard,
+           count(*) FILTER (WHERE r.decision_basis = 'url_only'  AND r.decision = 'keep')    AS n_url_only_keep,
+           count(*) FILTER (WHERE r.decision_basis = 'url_only'  AND r.decision = 'discard') AS n_url_only_discard
+    FROM event_article AS a
+    JOIN article_relevance_cache AS r ON r.url_key = a.url_key
+    GROUP BY a.gdelt_event_id
+)
+SELECT *,
+       CASE
+           WHEN n_full_text_keep > 0    THEN 'keep'
+           WHEN n_full_text_discard > 0 THEN 'discard'
+           WHEN n_url_only_keep > 0     THEN 'keep'
+           ELSE 'discard'
+       END AS decision,
+       CASE WHEN n_full_text_keep + n_full_text_discard > 0 THEN 'full_text' ELSE 'url_only' END AS decision_basis
+FROM counts
 """
 
 
@@ -180,7 +256,7 @@ def _copy_active_cache_to_build(
         try:
             connection.execute("DELETE FROM main.article_relevance_cache")
             connection.execute(
-                f"""
+                """
                 INSERT INTO main.article_relevance_cache (
                     url_key, source_url, model, prompt_version, decision,
                     decision_basis, fetch_status, fetch_http_status, final_url,
@@ -191,7 +267,7 @@ def _copy_active_cache_to_build(
                        classified_at
                 FROM relevance_cache.main.article_relevance_cache
                 WHERE model = ? AND prompt_version = ?
-                  AND url_key IN (SELECT url_key FROM ({ELIGIBLE_URLS_SQL}))
+                  AND url_key IN (SELECT url_key FROM main.event_article)
                 """,
                 [model, PROMPT_VERSION],
             )
@@ -216,8 +292,12 @@ def classify_staging_articles(
     fetch_delay_seconds: float = 1.0,
     fetch_workers: int = DEFAULT_FETCH_WORKERS,
     classification_workers: int = DEFAULT_CLASSIFICATION_WORKERS,
+    max_articles_per_event: int = DEFAULT_MAX_ARTICLES_PER_EVENT,
 ) -> dict[str, int | float | str]:
-    """Classify uncached, single-source URLs of the events in a visit window (ELIGIBLE_URLS_SQL).
+    """Classify the uncached articles of the events in a visit window, then decide each event (event_relevance).
+
+    The articles of an event are chosen by EVENT_ARTICLE_SQL and kept in event_article; a URL shared by several
+    events is classified once.
 
     Completed decisions are committed to the persistent cache immediately, so
     a task retry resumes without sending already-classified URLs to the model.
@@ -228,6 +308,8 @@ def classify_staging_articles(
         raise ValueError("fetch_workers must be at least 1")
     if classification_workers < 1:
         raise ValueError("classification_workers must be at least 1")
+    if max_articles_per_event < 1:
+        raise ValueError("max_articles_per_event must be at least 1")
     if not database_path.is_file():
         raise FileNotFoundError(f"Build warehouse does not exist: {database_path}")
 
@@ -237,16 +319,16 @@ def classify_staging_articles(
         connection.execute(
             f"ATTACH '{cache_path}' AS relevance_cache (READ_ONLY)"
         )
-        connection.execute(f"CREATE TEMP TABLE eligible_urls AS {ELIGIBLE_URLS_SQL}")
-        eligible_count = connection.execute(
-            "SELECT count(*) FROM eligible_urls"
-        ).fetchone()[0]
+        connection.execute(EVENT_ARTICLE_SQL, {"max_articles": max_articles_per_event})
+        event_count, article_count, eligible_count = connection.execute(
+            "SELECT count(DISTINCT gdelt_event_id), count(*), count(DISTINCT url_key) FROM event_article"
+        ).fetchone()
         connection.execute(
             """
             CREATE TEMP TABLE article_relevance_work AS
             WITH pending_urls AS (
-                SELECT eligible.url_key
-                FROM eligible_urls AS eligible
+                SELECT DISTINCT eligible.url_key
+                FROM event_article AS eligible
                 WHERE NOT EXISTS (
                       SELECT 1
                       FROM relevance_cache.main.article_relevance_cache AS cached
@@ -283,8 +365,11 @@ def classify_staging_articles(
         connection.execute("DETACH relevance_cache")
 
         logger.info(
-            "Article relevance: %d eligible unique URLs; %d already cached; "
-            "%d to classify (NumSources = 1, events in a visit window only).",
+            "Article relevance: %d events in a visit window, %d articles (at most %d per event), "
+            "%d unique URLs; %d already cached; %d to classify.",
+            event_count,
+            article_count,
+            max_articles_per_event,
             eligible_count,
             cached_count,
             pending_count,
@@ -482,8 +567,16 @@ def classify_staging_articles(
             "Article relevance cache is incomplete: "
             f"{eligible_count} eligible URLs, {copied} active cached decisions."
         )
+    with duckdb.connect(str(database_path)) as connection:
+        connection.execute(EVENT_RELEVANCE_SQL)
+        event_discards, full_text_events = connection.execute(
+            "SELECT count(*) FILTER (WHERE decision = 'discard'), "
+            "count(*) FILTER (WHERE decision_basis = 'full_text') FROM event_relevance"
+        ).fetchone()
 
     summary: dict[str, int | float | str] = {
+        "events": event_count,
+        "event_articles": article_count,
         "eligible_urls": eligible_count,
         "cache_hits": cached_count,
         "new_classifications": classified,
@@ -492,6 +585,8 @@ def classify_staging_articles(
         "url_only": url_only,
         "fetch_failures": fetch_failures,
         "active_cache_rows": copied,
+        "discarded_events": event_discards,
+        "full_text_events": full_text_events,
         "fetch_seconds": round(fetch_seconds, 3) if pending_count else 0.0,
         "classification_seconds": (
             round(classification_seconds, 3) if pending_count else 0.0

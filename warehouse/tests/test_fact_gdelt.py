@@ -44,7 +44,7 @@ CREATE TABLE dim_date AS SELECT DATE '2025-01-10' AS date_key;
 CREATE TABLE dim_country AS SELECT * FROM (VALUES (1, 'FRA'), (2, 'DEU')) AS t(country_key, cameo_code);
 CREATE TABLE dim_event_type AS SELECT 1 AS event_type_key, '042' AS cameo_code;
 -- Empty LLM relevance cache: no article is discarded, so every event reaches the fact candidates.
-CREATE TABLE article_relevance_cache (url_key VARCHAR, decision VARCHAR);
+CREATE TABLE event_relevance (gdelt_event_id BIGINT, decision VARCHAR);
 """
 
 

@@ -126,7 +126,7 @@ with DAG(
         retry_delay=timedelta(minutes=2),
     )
     def classify_gdelt_articles() -> dict:
-        """Classify the article URLs of the events in a visit window and checkpoint decisions outside the build file."""
+        """Classify the articles of the events in a visit window and checkpoint decisions outside the build file."""
         import os
         from pathlib import Path
 
@@ -134,6 +134,7 @@ with DAG(
             DEFAULT_CACHE_DATABASE,
             DEFAULT_CLASSIFICATION_WORKERS,
             DEFAULT_FETCH_WORKERS,
+            DEFAULT_MAX_ARTICLES_PER_EVENT,
             classify_staging_articles,
         )
 
@@ -158,6 +159,12 @@ with DAG(
                 os.environ.get(
                     "DIPLOMAP_ARTICLE_CLASSIFY_WORKERS",
                     str(DEFAULT_CLASSIFICATION_WORKERS),
+                )
+            ),
+            max_articles_per_event=int(
+                os.environ.get(
+                    "DIPLOMAP_ARTICLE_MAX_PER_EVENT",
+                    str(DEFAULT_MAX_ARTICLES_PER_EVENT),
                 )
             ),
         )
@@ -203,6 +210,8 @@ with DAG(
             "fact_visit",
             "fact_gdelt_event",
             "article_relevance_cache",
+            "event_article",
+            "event_relevance",
         }
         required_views = {"v_visit_event", "v_kpi_visit"}
         with open_database(database) as connection:
@@ -250,6 +259,8 @@ with DAG(
             "dim_event_type",
             "fact_gdelt_event",
             "article_relevance_cache",
+            "event_article",
+            "event_relevance",
         }
         with duckdb.connect(str(database)) as connection:
             existing = {
@@ -267,22 +278,28 @@ with DAG(
                 )
             uncached_urls = connection.execute(
                 """
-                SELECT count(DISTINCT trim(e.source_url))
-                FROM stg_gdelt_event AS e
-                WHERE e.num_sources = 1
-                  AND e.source_url IS NOT NULL
-                  AND trim(e.source_url) <> ''
-                  AND NOT EXISTS (
-                      SELECT 1
-                      FROM article_relevance_cache AS cached
-                      WHERE cached.url_key = trim(e.source_url)
-                  )
+                SELECT count(DISTINCT a.url_key)
+                FROM event_article AS a
+                WHERE NOT EXISTS (
+                    SELECT 1
+                    FROM article_relevance_cache AS cached
+                    WHERE cached.url_key = a.url_key
+                )
                 """
             ).fetchone()[0]
-            if uncached_urls:
+            undecided_events = connection.execute(
+                """
+                SELECT count(DISTINCT a.gdelt_event_id)
+                FROM event_article AS a
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM event_relevance AS r WHERE r.gdelt_event_id = a.gdelt_event_id
+                )
+                """
+            ).fetchone()[0]
+            if uncached_urls or undecided_events:
                 raise RuntimeError(
-                    f"Cannot load GDELT fact: {uncached_urls} one-source article URLs "
-                    "have no relevance decision"
+                    f"Cannot load GDELT fact: {uncached_urls} selected article URLs have no relevance "
+                    f"decision, {undecided_events} events with articles have no event decision"
                 )
             connection.execute(candidate_sql.read_text(encoding="utf-8")) # stg_fact_gdelt is created from stg_gdelt_event
             results = quarantine.run(connection, ["stg_fact_gdelt"]) # stg_fact_gdelt is cleaned

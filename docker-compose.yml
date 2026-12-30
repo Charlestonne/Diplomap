@@ -107,6 +107,7 @@ services:
       DIPLOMAP_ARTICLE_FETCH_DELAY: ${DIPLOMAP_ARTICLE_FETCH_DELAY:-1.0}
       DIPLOMAP_ARTICLE_FETCH_WORKERS: ${DIPLOMAP_ARTICLE_FETCH_WORKERS:-4}
       DIPLOMAP_ARTICLE_CLASSIFY_WORKERS: ${DIPLOMAP_ARTICLE_CLASSIFY_WORKERS:-2}
+      DIPLOMAP_ARTICLE_MAX_PER_EVENT: ${DIPLOMAP_ARTICLE_MAX_PER_EVENT:-3}
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://localhost:8974/health && airflow jobs check --job-type DagProcessorJob --local"]
       interval: 30s

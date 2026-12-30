@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FACT_SQL = ROOT / "warehouse" / "dimensions_and_facts" / "fact_gdelt.sql"
 
 
-def test_fact_filter_discards_only_cached_one_source_article_urls() -> None:
+def test_fact_filter_discards_only_events_decided_discard() -> None:
     with duckdb.connect(":memory:") as connection:
         connection.execute(
             """
@@ -56,20 +56,13 @@ def test_fact_filter_discards_only_cached_one_source_article_urls() -> None:
             "CREATE TABLE dim_event_type (event_type_key INTEGER, cameo_code VARCHAR)"
         )
         connection.execute("INSERT INTO dim_event_type VALUES (1, '042')")
+        # The decision is per event: event 3 has the URL of event 1, but its other articles keep it.
+        # Events 4 and 5 have no event decision (no article, or outside every visit window): they are kept.
         connection.execute(
-            """
-            CREATE TABLE article_relevance_cache (
-                url_key VARCHAR,
-                decision VARCHAR
-            )
-            """
+            "CREATE TABLE event_relevance (gdelt_event_id BIGINT, decision VARCHAR)"
         )
         connection.execute(
-            """
-            INSERT INTO article_relevance_cache VALUES
-                ('https://example.test/discard', 'discard'),
-                ('https://example.test/keep', 'keep')
-            """
+            "INSERT INTO event_relevance VALUES (1, 'discard'), (2, 'keep'), (3, 'keep')"
         )
 
         connection.execute(FACT_SQL.read_text(encoding="utf-8"))
