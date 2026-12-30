@@ -84,11 +84,15 @@ The four DAGs are created **paused**. They are chained by Airflow assets, so onl
 
 1. `diplomap_ingest_wikipedia` scrapes the leaders' trips from Wikipedia.
 2. `diplomap_ingest_wikidata` starts by itself when Wikipedia finishes: it resolves the leaders and countries.
-3. `diplomap_ingest_gdelt` downloads the daily GDELT exports between its `start_date` and `end_date` parameters and
-   loads them into DuckDB. It does not depend on the two others and can run in parallel.
+3. `diplomap_ingest_gdelt` downloads the daily GDELT exports and mentions between its `start_date` and `end_date`
+   parameters and loads them into the raw tables of `/data/warehouse/landing.duckdb`. It does not depend on the two
+   others and can run in parallel.
 4. `diplomap_build_warehouse` starts by itself once both GDELT and Wikidata have produced new data: it builds the
    star schema, classifies eligible GDELT article URLs, builds the KPI views and Neo4j graph, then publishes
-   `/data/warehouse/diplomap.duckdb`.
+   `/data/warehouse/diplomap.duckdb`. It reads the raw GDELT tables in place from `landing.duckdb`, attached
+   read-only, and does not copy them: the published warehouse holds only the staging, production and serving
+   tables. A published warehouse from before `landing.duckdb` existed still holds the raw tables; the first build
+   moves them to `landing.duckdb` once, so nothing has to be ingested again.
 
 Before the warehouse build runs, Ollama must be running on the host with the configured model (default:
 `qwen3.5:4b`). The Airflow scheduler runs in Docker and reaches the host through `host.docker.internal`; on Windows,
@@ -153,7 +157,7 @@ Follow the runs in the UI (*Grid* view of each DAG) or with `make dags` / `make 
 > **Keep the machine awake (macOS).** If the Mac sleeps (idle sleep or closed lid), Docker freezes and Airflow kills
 > the running task when it wakes up (`Too many failed heartbeats`). For long runs, stay on power with the lid open
 > and run `caffeinate -dis` in a terminal. Never trigger a second GDELT run while one is loading: both write
-> `diplomap.duckdb`, and the second fails with `Conflicting lock is held`.
+> `landing.duckdb`, and the second fails with `Conflicting lock is held`.
 
 #### Pitfalls when testing the frontend
 
