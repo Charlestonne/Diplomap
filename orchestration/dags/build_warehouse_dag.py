@@ -120,9 +120,24 @@ with DAG(
             raise RuntimeError(f"GDELT quality gate could not find required tables: {missing}")
         # stg_gdelt_event is cleaned
 
+    @task(pool="duckdb_writer")
+    def scope_gdelt_to_visit_pairs() -> dict:
+        import duckdb
+        from pathlib import Path
+
+        from warehouse.staging.visit_pair_scope import (
+            scope_gdelt_to_visit_pairs as apply_visit_pair_scope,
+        )
+
+        database = Path(BUILD)
+        with duckdb.connect(str(database)) as connection:
+            summary = apply_visit_pair_scope(connection)
+        print(f"GDELT visit-pair scope: {summary}")
+        return summary
+
     @task(
         pool="duckdb_writer",
-        retries=2,
+        retries=5,
         retry_delay=timedelta(minutes=2),
     )
     def classify_gdelt_articles() -> dict:
@@ -358,6 +373,7 @@ with DAG(
     country_reference = load_country_reference_task()
     gdelt_staging = build_gdelt_staging()
     gdelt_quality_gate = run_gdelt_quality_gate()
+    gdelt_visit_pair_scope = scope_gdelt_to_visit_pairs()
     article_relevance = classify_gdelt_articles()
     production = load_production_warehouse()
     gdelt_fact = load_gdelt_fact()
@@ -370,7 +386,8 @@ with DAG(
     start >> build_start >> [staging_collection, country_reference]
     staging_collection >> gdelt_staging
     gdelt_staging >> gdelt_quality_gate
-    gdelt_quality_gate >> article_relevance
     [country_reference, gdelt_quality_gate] >> production
+    production >> gdelt_visit_pair_scope
+    gdelt_visit_pair_scope >> article_relevance
     [production, article_relevance] >> gdelt_fact
     gdelt_fact >> serving_views >> production_validation >> graph >> published >> finish
