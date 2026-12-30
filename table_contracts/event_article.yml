@@ -11,9 +11,9 @@ columns:
   - {name: gdelt_event_id, type: BIGINT, nullable: false, description: Event (stg_gdelt_event).}
   - {name: url_key, type: VARCHAR, nullable: false, description: Article URL with surrounding blanks removed; joins article_relevance_cache.url_key.}
   - {name: outlet, type: VARCHAR, nullable: false, description: "Outlet of the article: MentionSourceName, or for a SOURCEURL without a matching mention its host without www."}
-  - {name: article_rank, type: BIGINT, nullable: false, description: "Order in which the articles are tried: 1 for the SOURCEURL, then the mentions from the oldest; at most DIPLOMAP_ARTICLE_MAX_PER_EVENT (default 3)."}
+  - {name: article_rank, type: BIGINT, nullable: false, description: "Order in which the articles are tried: 1 for the SOURCEURL, then the mentions by decreasing confidence, the oldest first among equals; at most DIPLOMAP_ARTICLE_MAX_PER_EVENT (default 3)."}
 business_rules:
   - Only the events of a visit window are listed, attributed as in v_visit_event (visitor-host pair in either direction, date in the PRE or POST window), whatever their number of sources.
   - The SOURCEURL comes first; when it is also a mention it is listed once, with the outlet of that mention.
-  - Then the web mentions (MentionType 1) of stg_gdelt_mention, from the oldest, one article per outlet.
+  - Then the web mentions (MentionType 1) of stg_gdelt_mention, one article per outlet, by decreasing confidence (GDELT Confidence, 10..100, how clearly the article describes the event; the highest of its sentences), the oldest first among equals.
   - An event with no usable SOURCEURL and no web mention has no row; it is kept unclassified.

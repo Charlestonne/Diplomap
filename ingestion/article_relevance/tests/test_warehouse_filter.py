@@ -22,7 +22,8 @@ CREATE TABLE stg_gdelt_mention (
     mention_time TIMESTAMP,
     source_name VARCHAR,
     mention_url VARCHAR,
-    mention_type INTEGER
+    mention_type INTEGER,
+    confidence INTEGER
 )
 """
 
@@ -592,7 +593,7 @@ def _keep_everything(monkeypatch: pytest.MonkeyPatch, fetched_urls: list[str]) -
     monkeypatch.setattr(warehouse_filter, "classify_article", lambda **_kwargs: Classification("keep"))
 
 
-def test_selects_source_url_then_oldest_mentions_of_distinct_outlets(
+def test_selects_source_url_then_the_most_confident_mentions_of_distinct_outlets(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -605,14 +606,18 @@ def test_selects_source_url_then_oldest_mentions_of_distinct_outlets(
         connection.execute(
             """
             INSERT INTO stg_gdelt_mention VALUES
-                -- SOURCEURL is also a mention: it is not counted twice and its outlet is taken.
-                (1, TIMESTAMP '2025-01-05 12:00', 'a.test', 'https://www.a.test/source', 1),
-                (1, TIMESTAMP '2025-01-05 08:00', 'a.test', 'https://www.a.test/other-story', 1),
-                (1, TIMESTAMP '2025-01-05 09:00', 'b.test', 'https://b.test/oldest', 1),
-                (1, TIMESTAMP '2025-01-05 10:00', 'b.test', 'https://b.test/second-of-b', 1),
-                (1, TIMESTAMP '2025-01-05 11:00', 'c.test', 'https://c.test/next', 1),
-                (1, TIMESTAMP '2025-01-05 13:00', 'd.test', 'https://d.test/beyond-the-cap', 1),
-                (1, TIMESTAMP '2025-01-05 07:00', 'e.test', 'not a web mention', 2)
+                -- SOURCEURL is also a mention: it is not counted twice and its outlet is taken, even against a
+                -- more confident article of the same outlet.
+                (1, TIMESTAMP '2025-01-05 12:00', 'a.test', 'https://www.a.test/source', 1, 20),
+                (1, TIMESTAMP '2025-01-05 08:00', 'a.test', 'https://www.a.test/other-story', 1, 100),
+                -- Within an outlet, the most confident article, even if it is not the oldest.
+                (1, TIMESTAMP '2025-01-05 09:00', 'b.test', 'https://b.test/oldest-but-vague', 1, 40),
+                (1, TIMESTAMP '2025-01-05 10:00', 'b.test', 'https://b.test/clearest', 1, 60),
+                -- Between outlets: the most confident first, the oldest first among equals.
+                (1, TIMESTAMP '2025-01-05 13:00', 'd.test', 'https://d.test/later', 1, 100),
+                (1, TIMESTAMP '2025-01-05 11:00', 'c.test', 'https://c.test/earlier', 1, 100),
+                (1, TIMESTAMP '2025-01-05 07:00', 'f.test', 'https://f.test/beyond-the-cap', 1, 10),
+                (1, TIMESTAMP '2025-01-05 07:00', 'e.test', 'not a web mention', 2, 100)
             """
         )
     fetched_urls: list[str] = []
@@ -622,19 +627,21 @@ def test_selects_source_url_then_oldest_mentions_of_distinct_outlets(
         database_path=build_path,
         cache_database_path=cache_path,
         fetch_delay_seconds=0,
+        max_articles_per_event=4,
     )
 
-    assert summary["event_articles"] == 3
-    # The SOURCEURL could be read: the two other candidates are not fetched.
+    assert summary["event_articles"] == 4
+    # The SOURCEURL could be read: the other candidates are not fetched.
     assert fetched_urls == ["https://www.a.test/source"]
-    assert summary["urls_by_round"] == [1, 0, 0]
+    assert summary["urls_by_round"] == [1, 0, 0, 0]
     with duckdb.connect(str(build_path), read_only=True) as connection:
         assert connection.execute(
             "SELECT article_rank, outlet, url_key FROM event_article ORDER BY article_rank"
         ).fetchall() == [
             (1, "a.test", "https://www.a.test/source"),
-            (2, "b.test", "https://b.test/oldest"),
-            (3, "c.test", "https://c.test/next"),
+            (2, "c.test", "https://c.test/earlier"),
+            (3, "d.test", "https://d.test/later"),
+            (4, "b.test", "https://b.test/clearest"),
         ]
         assert connection.execute(
             "SELECT n_articles_tried, decided_by_rank, decision, decision_basis FROM event_relevance"
@@ -655,8 +662,8 @@ def test_max_articles_per_event_caps_the_selection(
         connection.execute(
             """
             INSERT INTO stg_gdelt_mention VALUES
-                (1, TIMESTAMP '2025-01-05 09:00', 'b.test', 'https://b.test/story', 1),
-                (1, TIMESTAMP '2025-01-05 08:00', 'a.test', 'https://a.test/story', 1)
+                (1, TIMESTAMP '2025-01-05 09:00', 'b.test', 'https://b.test/story', 1, 50),
+                (1, TIMESTAMP '2025-01-05 08:00', 'a.test', 'https://a.test/story', 1, 50)
             """
         )
     fetched_urls: list[str] = []
@@ -720,7 +727,7 @@ def _two_candidates_per_event(path: Path, events: int) -> None:
         )
         _add_visit_window(connection)
         connection.executemany(
-            "INSERT INTO stg_gdelt_mention VALUES (?, TIMESTAMP '2025-01-05 12:00', 'mention.test', ?, 1)",
+            "INSERT INTO stg_gdelt_mention VALUES (?, TIMESTAMP '2025-01-05 12:00', 'mention.test', ?, 1, 100)",
             [(event, f"https://mention.test/{event}") for event in range(1, events + 1)],
         )
 

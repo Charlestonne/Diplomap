@@ -68,18 +68,19 @@ WHERE EXISTS (
 """
 
 # Up to max_articles_per_event articles per window event: its SOURCEURL first, then the articles of stg_gdelt_mention
-# from the oldest, one per outlet. Writes event_article (gdelt_event_id, url_key, outlet, article_rank) into the build
+# from the most confident (GDELT Confidence: how clearly the article describes the event), the oldest first among
+# equals, one per outlet. Writes event_article (gdelt_event_id, url_key, outlet, article_rank) into the build
 # file; needs stg_gdelt_mention, dim_country and fact_visit.
 EVENT_ARTICLE_SQL = f"""
 CREATE OR REPLACE TABLE event_article AS
 WITH window_events AS ({WINDOW_EVENTS_SQL}),
 candidates AS (
     SELECT gdelt_event_id, trim(source_url) AS url_key, NULL::VARCHAR AS source_name,
-           0 AS priority, NULL::TIMESTAMP AS mention_time
+           0 AS priority, NULL::INTEGER AS confidence, NULL::TIMESTAMP AS mention_time
     FROM window_events
     WHERE source_url IS NOT NULL AND trim(source_url) <> ''
     UNION ALL
-    SELECT m.gdelt_event_id, trim(m.mention_url), m.source_name, 1, m.mention_time
+    SELECT m.gdelt_event_id, trim(m.mention_url), m.source_name, 1, m.confidence, m.mention_time
     FROM stg_gdelt_mention AS m
     JOIN window_events AS w ON w.gdelt_event_id = m.gdelt_event_id
     WHERE m.mention_type = 1  -- web: the identifier is a URL
@@ -88,12 +89,12 @@ candidates AS (
 by_url AS (
     -- SOURCEURL is usually one of the mentions too: one row per article, which takes the outlet of its mention.
     SELECT gdelt_event_id, url_key, max(source_name) AS source_name,
-           min(priority) AS priority, min(mention_time) AS mention_time
+           min(priority) AS priority, max(confidence) AS confidence, min(mention_time) AS mention_time
     FROM candidates
     GROUP BY gdelt_event_id, url_key
 ),
 by_outlet AS (
-    SELECT gdelt_event_id, url_key, priority, mention_time,
+    SELECT gdelt_event_id, url_key, priority, confidence, mention_time,
            coalesce(
                lower(source_name),
                regexp_replace(
@@ -107,12 +108,14 @@ one_per_outlet AS (
     SELECT *
     FROM by_outlet
     QUALIFY row_number() OVER (
-        PARTITION BY gdelt_event_id, outlet ORDER BY priority, mention_time NULLS LAST, url_key
+        PARTITION BY gdelt_event_id, outlet
+        ORDER BY priority, confidence DESC NULLS LAST, mention_time NULLS LAST, url_key
     ) = 1
 )
 SELECT gdelt_event_id, url_key, outlet,
        row_number() OVER (
-           PARTITION BY gdelt_event_id ORDER BY priority, mention_time NULLS LAST, url_key
+           PARTITION BY gdelt_event_id
+           ORDER BY priority, confidence DESC NULLS LAST, mention_time NULLS LAST, url_key
        ) AS article_rank
 FROM one_per_outlet
 QUALIFY article_rank <= $max_articles
