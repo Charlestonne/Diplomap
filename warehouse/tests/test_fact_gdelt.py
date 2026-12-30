@@ -31,10 +31,11 @@ EVENTS = [EVENT, {**EVENT, "GlobalEventID": 2, "SOURCEURL": "http://b"}]
 
 MENTION = dict(
     GlobalEventID=1, MentionTimeDate=20250110120000, MentionSourceName="lemonde.fr",
-    MentionIdentifier="https://lemonde.fr/a", SentenceID=1, source_file="m.zip",
+    MentionIdentifier="https://lemonde.fr/a", SentenceID=1, Confidence=30, source_file="m.zip",
 )
 MENTIONS = [
     MENTION,
+    {**MENTION, "SentenceID": 2, "Confidence": 90},  # same article, a clearer sentence
     {**MENTION, "MentionIdentifier": "https://lemonde.fr/b", "MentionTimeDate": 20250111080000},  # same outlet
     {**MENTION, "MentionSourceName": "bbc.co.uk", "MentionIdentifier": "https://bbc.co.uk/c"},
 ]
@@ -76,6 +77,15 @@ def test_media_count_counts_outlets_and_weight_is_its_square_root():
         "SELECT gdelt_event_id, num_mentions, media_count, weight FROM stg_fact_gdelt ORDER BY 1"
     ).fetchall()
     assert rows == [(1, 1, 2, math.sqrt(2)), (2, 1, None, None)]
+
+
+def test_mention_keeps_one_row_per_article_with_its_highest_confidence():
+    connection = build()
+
+    rows = connection.execute(
+        "SELECT mention_url, confidence FROM stg_gdelt_mention ORDER BY mention_url"
+    ).fetchall()
+    assert rows == [("https://bbc.co.uk/c", 30), ("https://lemonde.fr/a", 90), ("https://lemonde.fr/b", 30)]
 
 
 def test_gate_quarantines_unmentioned_events_bad_weights_and_out_of_window_mentions():

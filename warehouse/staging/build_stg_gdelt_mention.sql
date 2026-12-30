@@ -16,6 +16,8 @@ SELECT GlobalEventID                                     AS gdelt_event_id,
        MentionSourceName                                 AS source_name,   -- outlet, e.g. lemonde.fr
        MentionIdentifier                                 AS mention_url,   -- the article
        MentionType                                       AS mention_type,  -- 1 web
+       -- How sure GDELT is that the article describes the event (10..100); the highest of the article's sentences.
+       max(Confidence) OVER (PARTITION BY GlobalEventID, MentionIdentifier) AS confidence,
        source_file
 FROM typed
 -- Same bound as R2: seen from the event day to 30 days after it, so that coverage is counted over the same span for every event.
