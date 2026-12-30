@@ -1,4 +1,4 @@
-"""Classify one-source GDELT article URLs and persist decisions for the warehouse."""
+"""Classify one-source GDELT article URLs of the visit windows and persist decisions for the warehouse."""
 
 from __future__ import annotations
 
@@ -45,6 +45,28 @@ CREATE TABLE IF NOT EXISTS article_relevance_cache (
     classified_at TIMESTAMP NOT NULL DEFAULT current_timestamp,
     PRIMARY KEY (url_key, model, prompt_version)
 )
+"""
+
+
+# Article URLs worth classifying: single-source events that fall in a visit window, attributed as v_visit_event does
+# (visitor-host pair in either direction, date in the PRE or POST window). The KPIs only read those events, so
+# classifying the rest of stg_gdelt_event would only cost time. Needs dim_country and fact_visit in the build file.
+ELIGIBLE_URLS_SQL = """
+SELECT DISTINCT trim(e.source_url) AS url_key
+FROM stg_gdelt_event AS e
+JOIN dim_country AS c1 ON c1.cameo_code = e.actor1_country_code
+JOIN dim_country AS c2 ON c2.cameo_code = e.actor2_country_code
+WHERE e.num_sources = 1
+  AND e.source_url IS NOT NULL
+  AND trim(e.source_url) <> ''
+  AND EXISTS (
+      SELECT 1
+      FROM fact_visit AS v
+      WHERE ((c1.country_key = v.visitor_country_key AND c2.country_key = v.host_country_key)
+          OR (c1.country_key = v.host_country_key    AND c2.country_key = v.visitor_country_key))
+        AND (e.event_date BETWEEN v.pre_window_start  AND v.pre_window_end
+          OR e.event_date BETWEEN v.post_window_start AND v.post_window_end)
+  )
 """
 
 
@@ -158,7 +180,7 @@ def _copy_active_cache_to_build(
         try:
             connection.execute("DELETE FROM main.article_relevance_cache")
             connection.execute(
-                """
+                f"""
                 INSERT INTO main.article_relevance_cache (
                     url_key, source_url, model, prompt_version, decision,
                     decision_basis, fetch_status, fetch_http_status, final_url,
@@ -169,13 +191,7 @@ def _copy_active_cache_to_build(
                        classified_at
                 FROM relevance_cache.main.article_relevance_cache
                 WHERE model = ? AND prompt_version = ?
-                  AND url_key IN (
-                      SELECT DISTINCT trim(source_url)
-                      FROM stg_gdelt_event
-                      WHERE num_sources = 1
-                        AND source_url IS NOT NULL
-                        AND trim(source_url) <> ''
-                  )
+                  AND url_key IN (SELECT url_key FROM ({ELIGIBLE_URLS_SQL}))
                 """,
                 [model, PROMPT_VERSION],
             )
@@ -201,7 +217,7 @@ def classify_staging_articles(
     fetch_workers: int = DEFAULT_FETCH_WORKERS,
     classification_workers: int = DEFAULT_CLASSIFICATION_WORKERS,
 ) -> dict[str, int | float | str]:
-    """Classify uncached, single-source URLs from stg_gdelt_event.
+    """Classify uncached, single-source URLs of the events in a visit window (ELIGIBLE_URLS_SQL).
 
     Completed decisions are committed to the persistent cache immediately, so
     a task retry resumes without sending already-classified URLs to the model.
@@ -221,28 +237,20 @@ def classify_staging_articles(
         connection.execute(
             f"ATTACH '{cache_path}' AS relevance_cache (READ_ONLY)"
         )
+        connection.execute(f"CREATE TEMP TABLE eligible_urls AS {ELIGIBLE_URLS_SQL}")
         eligible_count = connection.execute(
-            """
-            SELECT count(DISTINCT trim(source_url))
-            FROM stg_gdelt_event
-            WHERE num_sources = 1
-              AND source_url IS NOT NULL
-              AND trim(source_url) <> ''
-            """
+            "SELECT count(*) FROM eligible_urls"
         ).fetchone()[0]
         connection.execute(
             """
             CREATE TEMP TABLE article_relevance_work AS
             WITH pending_urls AS (
-                SELECT DISTINCT trim(e.source_url) AS url_key
-                FROM stg_gdelt_event AS e
-                WHERE e.num_sources = 1
-                  AND e.source_url IS NOT NULL
-                  AND trim(e.source_url) <> ''
-                  AND NOT EXISTS (
+                SELECT eligible.url_key
+                FROM eligible_urls AS eligible
+                WHERE NOT EXISTS (
                       SELECT 1
                       FROM relevance_cache.main.article_relevance_cache AS cached
-                      WHERE cached.url_key = trim(e.source_url)
+                      WHERE cached.url_key = eligible.url_key
                         AND cached.model = ?
                         AND cached.prompt_version = ?
                   )
@@ -276,7 +284,7 @@ def classify_staging_articles(
 
         logger.info(
             "Article relevance: %d eligible unique URLs; %d already cached; "
-            "%d to classify (NumSources = 1 only).",
+            "%d to classify (NumSources = 1, events in a visit window only).",
             eligible_count,
             cached_count,
             pending_count,

@@ -15,6 +15,34 @@ from ingestion.article_relevance.classifier import (
 from ingestion.article_relevance.fetcher import ArticleFetchResult
 
 
+def _add_visit_window(connection: duckdb.DuckDBPyConnection) -> None:
+    """Put every event of stg_gdelt_event in the PRE window of one FRA -> DEU visit.
+
+    The classifier only reads events of a visit window; tests that are not about that rule get one that covers them all.
+    """
+    connection.execute(
+        "ALTER TABLE stg_gdelt_event ADD COLUMN actor1_country_code VARCHAR DEFAULT 'FRA'"
+    )
+    connection.execute(
+        "ALTER TABLE stg_gdelt_event ADD COLUMN actor2_country_code VARCHAR DEFAULT 'DEU'"
+    )
+    connection.execute(
+        "ALTER TABLE stg_gdelt_event ADD COLUMN event_date DATE DEFAULT DATE '2025-01-05'"
+    )
+    connection.execute(
+        "CREATE TABLE dim_country AS "
+        "SELECT * FROM (VALUES (1, 'FRA'), (2, 'DEU'), (3, 'ITA')) AS t(country_key, cameo_code)"
+    )
+    connection.execute(
+        """
+        CREATE TABLE fact_visit AS
+        SELECT 1 AS visitor_country_key, 2 AS host_country_key,
+               DATE '2025-01-01' AS pre_window_start,  DATE '2025-01-15' AS pre_window_end,
+               DATE '2025-01-17' AS post_window_start, DATE '2025-01-31' AS post_window_end
+        """
+    )
+
+
 def _create_build_database(path: Path) -> None:
     with duckdb.connect(str(path)) as connection:
         connection.execute(
@@ -36,6 +64,7 @@ def _create_build_database(path: Path) -> None:
                 ('   ', 1)
             """
         )
+        _add_visit_window(connection)
 
 
 def test_classifies_unique_single_source_urls_and_caches_results(
@@ -295,6 +324,7 @@ def test_fetch_and_classification_run_concurrently_with_one_cache_writer(
                 ('https://second.example/story', 1)
             """
         )
+        _add_visit_window(connection)
 
     monkeypatch.setattr(
         warehouse_filter,
@@ -394,6 +424,7 @@ def test_fetch_order_round_robins_hosts(
             "INSERT INTO stg_gdelt_event VALUES (?, 1)",
             [(url,) for url in urls],
         )
+        _add_visit_window(connection)
 
     monkeypatch.setattr(
         warehouse_filter,
@@ -457,3 +488,67 @@ def test_domain_request_limiter_spaces_requests_per_hostname(
     limiter.wait("https://other.example/story")
 
     assert sleeps == pytest.approx([0.75])
+
+
+def test_classifies_only_events_in_a_visit_window(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Same attribution as v_visit_event: visitor-host pair in either direction, date in the PRE or POST window."""
+    build_path = tmp_path / "build.duckdb"
+    cache_path = tmp_path / "article_relevance_cache.duckdb"
+    with duckdb.connect(str(build_path)) as connection:
+        connection.execute(
+            "CREATE TABLE stg_gdelt_event (source_url VARCHAR, num_sources INTEGER)"
+        )
+        _add_visit_window(connection)
+        connection.execute(
+            """
+            INSERT INTO stg_gdelt_event VALUES
+                ('https://example.test/pre',         1, 'FRA', 'DEU', DATE '2025-01-05'),
+                ('https://example.test/post-host-first', 1, 'DEU', 'FRA', DATE '2025-01-20'),
+                ('https://example.test/visit-day',   1, 'FRA', 'DEU', DATE '2025-01-16'),
+                ('https://example.test/too-late',    1, 'FRA', 'DEU', DATE '2025-02-10'),
+                ('https://example.test/other-pair',  1, 'FRA', 'ITA', DATE '2025-01-05'),
+                ('https://example.test/no-country',  1, NULL,  'DEU', DATE '2025-01-05')
+            """
+        )
+    fetched_urls: list[str] = []
+
+    monkeypatch.setattr(warehouse_filter, "check_model_available", lambda *_args: None)
+
+    def fake_fetch(url: str, **_kwargs) -> ArticleFetchResult:
+        fetched_urls.append(url)
+        return ArticleFetchResult(
+            requested_url=url,
+            final_url=url,
+            status="ok",
+            title="Story",
+            text="Article text. " * 30,
+        )
+
+    monkeypatch.setattr(warehouse_filter, "fetch_article", fake_fetch)
+    monkeypatch.setattr(
+        warehouse_filter,
+        "classify_article",
+        lambda **_kwargs: Classification("keep"),
+    )
+
+    summary = warehouse_filter.classify_staging_articles(
+        database_path=build_path,
+        cache_database_path=cache_path,
+        fetch_delay_seconds=0,
+    )
+
+    assert summary["eligible_urls"] == 2
+    assert sorted(fetched_urls) == [
+        "https://example.test/post-host-first",
+        "https://example.test/pre",
+    ]
+    with duckdb.connect(str(build_path), read_only=True) as connection:
+        assert connection.execute(
+            "SELECT url_key FROM article_relevance_cache ORDER BY url_key"
+        ).fetchall() == [
+            ("https://example.test/post-host-first",),
+            ("https://example.test/pre",),
+        ]

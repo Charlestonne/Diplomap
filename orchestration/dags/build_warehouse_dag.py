@@ -126,7 +126,7 @@ with DAG(
         retry_delay=timedelta(minutes=2),
     )
     def classify_gdelt_articles() -> dict:
-        """Classify eligible article URLs and checkpoint decisions outside the build file."""
+        """Classify the article URLs of the events in a visit window and checkpoint decisions outside the build file."""
         import os
         from pathlib import Path
 
@@ -387,8 +387,9 @@ with DAG(
     # Existing GDELT path, on the build file
     start >> build_start >> [staging_collection, country_reference]
     staging_collection >> gdelt_staging
-    # The fact needs both: media_count from stg_gdelt_mention and the LLM decisions from the relevance cache
-    gdelt_staging >> gdelt_quality_gate >> [gdelt_mention_staging, article_relevance]
+    # The fact needs both media_count (stg_gdelt_mention) and the LLM decisions. The LLM only classifies events in a
+    # visit window, so it runs once production has loaded dim_country and fact_visit.
+    gdelt_staging >> gdelt_quality_gate >> gdelt_mention_staging
     [country_reference, gdelt_mention_staging] >> production
-    [production, article_relevance] >> gdelt_fact
+    production >> article_relevance >> gdelt_fact
     gdelt_fact >> serving_views >> production_validation >> graph >> published >> finish

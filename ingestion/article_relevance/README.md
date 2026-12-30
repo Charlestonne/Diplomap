@@ -51,11 +51,13 @@ separately.
 
 ## Warehouse pipeline
 
-The warehouse build uses the same classifier after GDELT staging and its
-quality gate. Only distinct URLs belonging to events with `NumSources = 1` are
-classified. Events with multiple sources and events without a usable URL are
-kept. The fact table excludes an event only when its cached URL decision is
-`discard`.
+The warehouse build uses the same classifier once the production tables are
+loaded (it needs `dim_country` and `fact_visit`). Only distinct URLs belonging
+to events with `NumSources = 1` that fall in a visit window are classified: the
+visitor-host pair in either direction, dated in the PRE or POST window, as in
+`v_visit_event`. Events with multiple sources, events without a usable URL and
+events outside every visit window are kept unclassified. The fact table
+excludes an event only when its cached URL decision is `discard`.
 
 The scheduler reads `DIPLOMAP_OLLAMA_URL` and `DIPLOMAP_OLLAMA_MODEL` from its
 environment; defaults are `http://host.docker.internal:11434` and

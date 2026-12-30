@@ -98,7 +98,8 @@ internet. For two simultaneous classifications, configure `OLLAMA_NUM_PARALLEL=2
 Ollama, then restart it. This setting is on the Ollama host, not in Airflow's `.env`; parallel contexts need
 additional VRAM. Set `DIPLOMAP_OLLAMA_URL` and `DIPLOMAP_OLLAMA_MODEL` in `.env` to override the defaults.
 
-The build classifies each distinct URL with `NumSources = 1` once. Events with multiple sources or no URL are kept.
+The build classifies once each distinct URL of the events with `NumSources = 1` that fall in a visit window (the KPIs
+only read those). Events with multiple sources, no URL or outside every visit window are kept unclassified.
 Decisions are checkpointed in `/data/warehouse/article_relevance_cache.duckdb` and copied into the published
 warehouse as `article_relevance_cache`; completed classifications survive an interrupted build. Progress and cache
 hit counts appear in the Airflow task logs. Fetching uses four workers, classification uses two, and pending URLs are
