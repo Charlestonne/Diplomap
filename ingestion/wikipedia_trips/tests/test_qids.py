@@ -91,3 +91,16 @@ def test_empty_and_unresolved_names_are_not_dropped(tmp_path):
     assert len(enriched) == len(visits)
     assert [visit['host_country_qid_status'] for visit in enriched] == ['empty_name', 'disambiguation', 'missing']
     assert all('host_country_qid' not in visit for visit in visits)
+
+
+def test_a_country_name_naming_a_region_is_looked_up_as_the_state(tmp_path):
+    visits = [{'host_country_name': name, 'wiki_language': 'en'} for name in ['Ireland', 'France']]
+    answer = {
+        'Republic of Ireland': {'qid': 'Q27', 'resolved_title': 'Republic of Ireland', 'status': 'resolved'},
+        'France': {'qid': 'Q142', 'resolved_title': 'France', 'status': 'resolved'},
+    }
+    with patch('ingestion.wikipedia_trips.qid_resolver.fetch_page_qids', return_value=answer) as fetch:
+        enriched = resolve_host_country_qids(visits, tmp_path / 'cache.json')
+        fetch.assert_called_once_with(['France', 'Republic of Ireland'], 'en')
+    assert [visit['host_country_qid'] for visit in enriched] == ['Q27', 'Q142']
+    assert [visit['host_country_name'] for visit in enriched] == ['Ireland', 'France']

@@ -3,6 +3,22 @@ from datetime import datetime, timezone
 from .qid_cache import DEFAULT_QID_CACHE, load_qid_cache, save_qid_cache
 from .scraper import fetch_page_qids
 
+# Country names whose English Wikipedia article is not the sovereign state: "Ireland" is the
+# island (Q22890, no ISO3), the state is "Republic of Ireland" (Q27, IRL). The visit keeps the
+# name written on the page; only the looked-up title changes.
+STATE_ARTICLE_TITLES = {
+    "en": {
+        "Ireland": "Republic of Ireland",
+        "Georgia": "Georgia (country)",
+        "Vatican": "Vatican City",
+        "Vatican City State": "Vatican City",
+    },
+}
+
+
+def _state_article_title(country_name, language):
+    return STATE_ARTICLE_TITLES.get(language, {}).get(country_name, country_name)
+
 
 def resolve_page_qids(page_titles, language="en", cache_path=DEFAULT_QID_CACHE, refresh=False):
     """Return QIDs and statuses for titles, from cache or MediaWiki."""
@@ -45,7 +61,7 @@ def resolve_host_country_qids(visits, cache_path=DEFAULT_QID_CACHE, refresh=Fals
         language = visit["wiki_language"]
         if language not in country_names_by_language:
             country_names_by_language[language] = set()
-        country_names_by_language[language].add(country_name)
+        country_names_by_language[language].add(_state_article_title(country_name, language))
 
     # A country is resolved on its own language wiki
     country_resolutions_by_language = {}
@@ -59,7 +75,7 @@ def resolve_host_country_qids(visits, cache_path=DEFAULT_QID_CACHE, refresh=Fals
         country_name = visit["host_country_name"]
         language = visit["wiki_language"]
         if country_name:
-            country_resolution = country_resolutions_by_language[language][country_name]
+            country_resolution = country_resolutions_by_language[language][_state_article_title(country_name, language)]
         else:
             # An empty cell is preserved, but does not trigger any lookup.
             country_resolution = {
