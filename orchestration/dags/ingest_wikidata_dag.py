@@ -21,14 +21,35 @@ with DAG(
         import json
         from pathlib import Path
 
+        from ingestion.wikipedia_trips.config import load_analysis_period
+
         wikipedia_root = Path("/data/date_normalized/wikipedia")
-        visit_files = sorted(
+        # Outputs are stored under <language>/<page id>/<revision>/<year>/<start>_<end>/. Older
+        # runs leave other periods and revisions behind: keep only the current analysis period
+        # and the latest captured revision of each page, or their visits would be mixed in.
+        analysis_start, analysis_end = load_analysis_period(
+            Path("/opt/diplomap/ingestion/config/analysis.yaml")
+        )
+        period = f"{analysis_start}_{analysis_end}"
+        candidates = [
             path
             for path in wikipedia_root.rglob("visits.json")
             if "qid_resolved" in path.parts and "_combined" not in path.parts
+        ]
+        latest_revision = {}
+        for path in candidates:
+            language, page_id, revision = path.relative_to(wikipedia_root).parts[:3]
+            key = (language, page_id)
+            latest_revision[key] = max(latest_revision.get(key, 0), int(revision))
+        visit_files = sorted(
+            path
+            for path in candidates
+            if path.relative_to(wikipedia_root).parts[4] == period
+            and int(path.relative_to(wikipedia_root).parts[2])
+            == latest_revision[tuple(path.relative_to(wikipedia_root).parts[:2])]
         )
         if not visit_files:
-            raise RuntimeError("No QID-resolved Wikipedia visits found")
+            raise RuntimeError(f"No QID-resolved Wikipedia visits found for the period {period}")
 
         visits_by_identity = {}
         for visits_file in visit_files:
