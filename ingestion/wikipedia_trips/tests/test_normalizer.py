@@ -11,13 +11,41 @@ from ingestion.wikipedia_trips.normalizer import normalize_visit, parse_visit_da
     ('31 March—2 April', '2025-03-31', '2025-04-02'),
     ('12 - 14 March [ 1 ]', '2025-03-12', '2025-03-14'),
     (' 9\u00a0January [2] ', '2025-01-09', '2025-01-09'),
+    # Month first (American pages).
+    ('April 26', '2025-04-26', '2025-04-26'),
+    ('April 25–26', '2025-04-25', '2025-04-26'),
+    ('March 31–April 2', '2025-03-31', '2025-04-02'),
+    # Year written in the cell.
+    ('14 February 2025', '2025-02-14', '2025-02-14'),
+    ('12–13 February 2025', '2025-02-12', '2025-02-13'),
+    ('31 March–2 April 2025', '2025-03-31', '2025-04-02'),
+    ('April 25–26, 2025', '2025-04-25', '2025-04-26'),
+    ('September 23, 2025', '2025-09-23', '2025-09-23'),
+    # Other separators: the word "to", the minus sign, a doubled dash.
+    ('September 20 to 26, 2025', '2025-09-20', '2025-09-26'),
+    ('August 30 to September 3, 2025', '2025-08-30', '2025-09-03'),
+    ('8−10 July', '2025-07-08', '2025-07-10'),
+    ('21––23 October', '2025-10-21', '2025-10-23'),
+    # Abbreviated month, final full stop.
+    ('Jun 15', '2025-06-15', '2025-06-15'),
+    ('Sept. 3–4', '2025-09-03', '2025-09-04'),
+    ('27–30 August.', '2025-08-27', '2025-08-30'),
+    # A trip from December into January ends in the next year.
+    ('31 December–2 January', '2025-12-31', '2026-01-02'),
+    ('December 26–January 4, 2026', '2025-12-26', '2026-01-04'),
+    ('28 December 2025 – 7 January 2026', '2025-12-28', '2026-01-07'),
 ])
 def test_supported_dates(text, start, end):
     assert parse_visit_dates(text, 2025) == (date.fromisoformat(start), date.fromisoformat(end))
 
 
-@pytest.mark.parametrize('text', ['', '29 February', '31 April', '14–12 March',
-                                  '9 Unknown', 'TBD', '31 December–2 January'])
+@pytest.mark.parametrize('text', [
+    '', '29 February', '31 April', '14–12 March', '9 Unknown', 'TBD',
+    # No day, several days, typo or text instead of a date: left as anomalies.
+    'November', '30 March, 1 April', 'Jule 18–19', 'State visit', '45th G7 summit',
+    # A written year must be the section year; only December–January may cross the year.
+    '14 February 2024', '30 May–1 April', '31 December 2024–2 January 2025', '15 November–2 January',
+])
 def test_invalid_or_unsupported_dates_are_rejected(text):
     with pytest.raises(ValueError):
         parse_visit_dates(text, 2025)

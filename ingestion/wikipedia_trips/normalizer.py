@@ -9,33 +9,81 @@ MONTHS = {
     "july": 7, "august": 8, "september": 9,
     "october": 10, "november": 11, "december": 12,
 }
+# Abbreviations seen in the date cells ("Jun 15", "Sept 3"); kept apart from MONTHS, whose full
+# names also build the multilateral date pattern.
+MONTH_ABBREVIATIONS = {
+    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "jun": 6, "jul": 7,
+    "aug": 8, "sep": 9, "sept": 9, "oct": 10, "nov": 11, "dec": 12,
+}
+# Range separators: hyphen, en dash, em dash, minus sign, repeated dashes, or the word "to".
+RANGE_SEPARATOR = re.compile(r"\s*(?:[-\u2013\u2014\u2212]+|\bto\b)\s*")
 
-def parse_single_date(date_text, year):
-    """Parse single-day dates from English Wikipedia pages (e.g., '12 March')"""
-    day_text, month_name = date_text.split()
-    month_number = MONTHS.get(month_name.lower())
-    if month_number is None:
-        raise ValueError(f"Unknown month: {month_name}")
-    return date(year, month_number, int(day_text))
+
+def _month_number(token):
+    return MONTHS.get(token) or MONTH_ABBREVIATIONS.get(token)
 
 
-def parse_date_range(date_text, year):
-    """Parse '12–14 March' or '31 March–2 April' within the given year"""
-    normalized_text = date_text.replace("–", "-").replace("—", "-")
-    start_text, end_text = normalized_text.split("-")
-    start_text = start_text.strip()
-    end_text = end_text.strip()
+def _parse_date_part(text):
+    """Read one side of a date: '12 March', 'March 12', '12', 'March', each optionally with a year.
 
-    # In '12–14 March', both days use the month written at the end.
-    if start_text.isdigit():
-        month_name = end_text.split()[-1]
-        start_text = f"{start_text} {month_name}"
+    Returns (day or None, month or None, year or None).
+    """
+    tokens = re.sub(r"[.,]", " ", text).casefold().split()
+    explicit_year = None
+    if tokens and re.fullmatch(r"\d{4}", tokens[-1]):
+        explicit_year = int(tokens.pop())
+    days = [token for token in tokens if token.isdigit()]
+    months = [token for token in tokens if not token.isdigit()]
+    if len(days) > 1 or len(months) > 1 or not tokens:
+        raise ValueError(f"Unsupported date: {text}")
+    month = None
+    if months:
+        month = _month_number(months[0])
+        if month is None:
+            raise ValueError(f"Unknown month: {months[0]}")
+    return (int(days[0]) if days else None), month, explicit_year
 
-    start_date = parse_single_date(start_text, year)
-    end_date = parse_single_date(end_text, year)
+
+def _parse_dates(date_text, year):
+    """Parse a cleaned date cell within the page section's year.
+
+    Supported: '12 March', 'March 12', '12–14 March', 'March 12–14', '31 March–2 April',
+    'March 31 to April 2', each optionally followed by the year ('12–14 March 2025',
+    'March 12–14, 2025'). A written start year must be the section year. A range may only
+    cross into the next year from December to January ('30 December–2 January').
+    """
+    parts = RANGE_SEPARATOR.split(date_text)
+    if len(parts) > 2:
+        raise ValueError(f"Unsupported date: {date_text}")
+    if len(parts) == 1:
+        day, month, explicit_year = _parse_date_part(parts[0])
+        if day is None or month is None:
+            raise ValueError(f"Unsupported date: {date_text}")
+        if explicit_year not in (None, year):
+            raise ValueError(f"Date year {explicit_year} differs from section year {year}: {date_text}")
+        visit_date = date(year, month, day)
+        return visit_date, visit_date
+
+    start_day, start_month, start_year = _parse_date_part(parts[0])
+    end_day, end_month, end_year = _parse_date_part(parts[1])
+    if start_day is None or end_day is None:
+        raise ValueError(f"Unsupported date: {date_text}")
+    # In '12–14 March' the start takes the end's month; in 'March 12–14' the end takes the start's.
+    start_month = start_month or end_month
+    end_month = end_month or start_month
+    if start_month is None:
+        raise ValueError(f"Unsupported date: {date_text}")
+    crosses_year = start_month == 12 and end_month == 1
+    if start_year is None:
+        start_year = year if crosses_year or end_year is None else end_year
+    if end_year is None:
+        end_year = start_year + 1 if crosses_year else start_year
+    if start_year != year or end_year != start_year + crosses_year:
+        raise ValueError(f"Date year differs from section year {year}: {date_text}")
+    start_date = date(start_year, start_month, start_day)
+    end_date = date(end_year, end_month, end_day)
     if end_date < start_date:
         raise ValueError(f"End date precedes start date: {date_text}")
-
     return start_date, end_date
 
 
@@ -51,11 +99,7 @@ def parse_visit_dates(date_raw, year):
     if not date_text:
         raise ValueError("Visit date is empty")
 
-    if any(separator in date_text for separator in ("-", "–", "—")):
-        return parse_date_range(date_text, year)
-
-    visit_date = parse_single_date(date_text, year)
-    return visit_date, visit_date
+    return _parse_dates(date_text, year)
 
 
 def clean_country_name(country_raw):
