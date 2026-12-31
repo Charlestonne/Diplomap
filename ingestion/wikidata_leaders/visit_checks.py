@@ -13,9 +13,13 @@ def visit_identity(visit):
 def finalize_visit_resolution(visits, periods):
     """Record row blockers, inclusive duration and a combined resolution status."""
     counts = Counter(visit_identity(visit) for visit in visits)
-    overlapping_leaders = set()
+    # Only the visits held under a mandate that overlaps another need review: a visit under a
+    # later, separate mandate (Lula in 2025, whose 2003-2007 and 2007-2011 terms share a day)
+    # is unambiguous. A visit dated inside the overlap already has two candidate offices and is
+    # blocked as unresolved_office.
+    overlapping_statements = set()
     for issue in check_office_overlaps(periods):
-        overlapping_leaders.update(period["leader_qid"] for period in issue["records"])
+        overlapping_statements.update(period["statement_uri"] for period in issue["records"])
     results = []
     issues = []
     for visit in visits:
@@ -25,7 +29,7 @@ def finalize_visit_resolution(visits, periods):
             blockers.append("unresolved_office")
         if visit.get("country_resolution_status") != "resolved":
             blockers.append("unresolved_countries")
-        if visit.get("leader_qid") in overlapping_leaders:
+        if visit.get("office_statement_uri") in overlapping_statements:
             blockers.append("overlapping_office_periods")
         if visit.get("host_country_qid") == visit.get("visitor_country_qid") and visit.get("host_country_qid"):
             blockers.append("same_visitor_and_host")
