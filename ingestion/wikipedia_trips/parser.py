@@ -62,12 +62,17 @@ def _normalize_trip_columns(dataframe):
 
 
 def get_year_tables(html, year):
-    """Return Wikipedia tables inside the requested year section"""
+    """Return the wikitables of the requested year section as (page_table_index, table) pairs.
+
+    page_table_index is the one-based position of the table among the page's top-level
+    wikitables, so that (page, revision, table, row) identifies a row across all years.
+    """
     page_html = BeautifulSoup(html, "html.parser")
 
     year_tables = []
     year_heading_level = None
     inside_year = False
+    page_table_index = 0
 
     # Traverse headings and tables in document order
     for element in page_html.find_all(
@@ -85,12 +90,13 @@ def get_year_tables(html, year):
                 inside_year = True
 
         elif (
-            inside_year
-            and "wikitable" in element.get("class", [])
+            "wikitable" in element.get("class", [])
             # Ignore tables nested inside another table.
             and element.find_parent("table") is None
         ):
-            year_tables.append(element)
+            page_table_index += 1
+            if inside_year:
+                year_tables.append((page_table_index, element))
 
     return year_tables
 

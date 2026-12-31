@@ -245,3 +245,17 @@ def test_cli_rejects_incompatible_options(arguments, monkeypatch):
     with pytest.raises(SystemExit) as error:
         main()
     assert error.value.code == 2
+
+
+def test_source_coordinates_are_unique_across_the_years_of_a_page():
+    table = ('<table class="wikitable"><tr><th>Country</th><th>Date(s)</th></tr>'
+             '<tr><td>France</td><td>9 January</td></tr></table>')
+    page = {'text': f'<h2>2024</h2>{table}<h2>2025</h2>{table}', 'pageid': 10, 'revid': 20}
+
+    coordinates = {
+        (visit['source_table_index'], visit['source_row_index'])
+        for year in (2024, 2025)
+        for visit in extract_page_visits(page, 'Leader', year)
+    }
+
+    assert coordinates == {(1, 1), (2, 1)}

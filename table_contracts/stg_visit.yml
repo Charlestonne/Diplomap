@@ -79,7 +79,7 @@ columns:
   - name: source_table_index
     type: INTEGER
     nullable: false
-    description: One-based index of the selected year trip table in extraction output.
+    description: One-based position of the trip table among the top-level wikitables of the page revision, so that the source coordinates identify a row across all years.
   - name: source_row_index
     type: INTEGER
     nullable: false

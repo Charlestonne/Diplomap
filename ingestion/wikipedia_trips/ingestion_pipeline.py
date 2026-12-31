@@ -41,7 +41,7 @@ def extract_page_visits(page, leader, year):
     visits = []
     skipped_table_headers = 0
 
-    for table_index, table in enumerate(tables, start=1):
+    for table_index, table in tables:
         try:
             rows = parse_table(table, skip_incompatible=True)
         except (ValueError, TypeError) as error:
@@ -139,7 +139,7 @@ def check_page_extraction(page, leader, year, raw_visits, anomalies):
             warnings.append(f"{location}: {reason}")
         else:
             code = "no_compatible_trip_table"
-            headers = [table_headers(table) for table in get_year_tables(page["text"], year)]
+            headers = [table_headers(table) for _, table in get_year_tables(page["text"], year)]
             reason = (f"The '{year}' section has {len(headers)} table(s) but none with a country and "
                       f"a date column; headers found: {headers}. Add the labels to COLUMN_LABELS "
                       f"in ingestion/wikipedia_trips/parser.py.")
