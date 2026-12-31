@@ -9,16 +9,27 @@ from bs4 import BeautifulSoup
 LOGGER = logging.getLogger(__name__)
 
 
-REQUIRED_TRIP_COLUMNS = ("Country", "Areas visited", "Date(s)", "Details")
-DATE_COLUMN_ALIASES = {
-    "date": "Date(s)",
-    "dates": "Date(s)",
-    "date(s)": "Date(s)",
-    "date(s) visited": "Date(s)",
-    "dates of visit": "Date(s)",
-    "date of visit": "Date(s)",
-    "visit dates": "Date(s)",
+# Header variants seen on the English "List of international ... trips made by" pages compared without notes and case. For each contract column the first
+# label of its list found in the table wins: a table with both Details and Purpose keeps Details.
+COLUMN_LABELS = {
+    "Country": ("country", "countries", "country/territory"),
+    "Areas visited": (
+        "areas visited", "area visited", "areas", "location(s)", "locations", "location",
+        "cities visited", "city", "places visited", "place visited",
+    ),
+    "Date(s)": (
+        "date(s)", "dates", "date", "date/s", "dates (s)", "date(s) visited", "dates of visit",
+        "date of visit", "visit dates",
+    ),
+    "Details": (
+        "details", "purpose(s)", "purpose (s)", "purpose", "narrative", "engagements", "description",
+        "reason", "type of visit", "notes", "note(s)", "note",
+    ),
 }
+TRIP_COLUMNS = tuple(COLUMN_LABELS)
+# A trip needs a host country and a date. Some pages have no places or no description column:
+# those fields are then left empty (null), as the staging contract allows.
+REQUIRED_TRIP_COLUMNS = ("Country", "Date(s)")
 
 
 def _column_text(column):
@@ -29,27 +40,25 @@ def _column_text(column):
     return " ".join(str(column).replace("\xa0", " ").split())
 
 
-def _canonical_column_name(column):
-    """Map small header variations found on English Wikipedia pages to the contract names."""
-    text = _column_text(column)
-    without_notes = re.sub(r"\[[^\]]*\]", "", text)
-    normalized = " ".join(without_notes.split()).casefold()
-    return DATE_COLUMN_ALIASES.get(normalized, text)
+def _column_label(column):
+    """Header text without reference notes, whitespace-normalized and case-folded."""
+    without_notes = re.sub(r"\[[^\]]*\]", "", _column_text(column))
+    return " ".join(without_notes.split()).casefold()
 
 
 def _normalize_trip_columns(dataframe):
-    """Normalize headers and remove technical empty columns created by HTML tables."""
-    renamed_columns = [_canonical_column_name(column) for column in dataframe.columns]
-    keep_columns = list(dict.fromkeys(
-        column
-        for column in renamed_columns
-        if not column.casefold().startswith("unnamed")
-    ))
-    dataframe = dataframe.copy()
-    dataframe.columns = renamed_columns
-    # Keep only the first occurrence if a malformed header repeats a column name.
-    dataframe = dataframe.loc[:, ~dataframe.columns.duplicated()]
-    return dataframe.loc[:, keep_columns]
+    """Keep one source column per contract column, chosen by COLUMN_LABELS priority."""
+    labels = [_column_label(column) for column in dataframe.columns]
+    selected = {}
+    for contract_name, accepted_labels in COLUMN_LABELS.items():
+        for accepted_label in accepted_labels:
+            if accepted_label in labels:
+                # The first occurrence if a malformed header repeats a label.
+                selected[contract_name] = labels.index(accepted_label)
+                break
+    trip_dataframe = dataframe.iloc[:, list(selected.values())].copy()
+    trip_dataframe.columns = list(selected)
+    return trip_dataframe
 
 
 def get_year_tables(html, year):
@@ -86,9 +95,27 @@ def get_year_tables(html, year):
     return year_tables
 
 
+def has_year_section(html, year):
+    """Whether the page has a heading that is exactly the year ("2025")."""
+    page_html = BeautifulSoup(html, "html.parser")
+    return any(
+        heading.get_text(" ", strip=True) == str(year)
+        for heading in page_html.find_all(["h2", "h3", "h4", "h5", "h6"])
+    )
+
+
+def table_headers(table):
+    """Header labels of a table as written on the page, for error messages."""
+    try:
+        dataframe = pd.read_html(StringIO(str(_flatten_nested_tables(table))))[0]
+    except (ValueError, TypeError):
+        return []
+    return [_column_text(column) for column in dataframe.columns]
+
+
 def parse_trip_row(linked_cells):
-    """Convert (text, first_link) cells into a raw trip dictionary"""
-    trip_data = {}
+    """Convert (text, first_link) cells into a raw trip dictionary; absent optional columns are None."""
+    trip_data = {column_name: None for column_name in TRIP_COLUMNS}
     for column_name, cell_content in linked_cells.items():
         trip_data[column_name] = (
             cell_content[0] if isinstance(cell_content, tuple) else ""
@@ -101,6 +128,15 @@ def parse_trip_row(linked_cells):
     return trip_data
 
 
+def _flatten_nested_tables(table):
+    """Copy of the table where each nested table (a collapsible "Details" box in a cell) is
+    replaced by its text: pandas would otherwise read its rows as extra trips without a date."""
+    copy = BeautifulSoup(str(table), "html.parser").table
+    for nested in [element for element in copy.find_all("table") if element.find_parent("table") is copy]:
+        nested.replace_with(nested.get_text(" ", strip=True))
+    return copy
+
+
 def parse_table(table, *, skip_incompatible=False):
     """Read a trip table and preserve the first country link.
 
@@ -108,8 +144,8 @@ def parse_table(table, *, skip_incompatible=False):
     section.  Callers can request that those unrelated tables be skipped
     instead of aborting the whole page.
     """
-    trip_dataframe = pd.read_html(StringIO(str(table)), extract_links="body")[0]
-    trip_dataframe = _normalize_trip_columns(trip_dataframe)
+    source_dataframe = pd.read_html(StringIO(str(_flatten_nested_tables(table))), extract_links="body")[0]
+    trip_dataframe = _normalize_trip_columns(source_dataframe)
 
     missing_columns = [
         column_name
@@ -117,17 +153,17 @@ def parse_table(table, *, skip_incompatible=False):
         if column_name not in trip_dataframe.columns
     ]
     if missing_columns:
+        headers = [_column_text(column) for column in source_dataframe.columns]
         if skip_incompatible:
             LOGGER.warning(
                 "Skipping non-trip Wikipedia table: missing=%s headers=%s",
                 missing_columns,
-                list(trip_dataframe.columns),
+                headers,
             )
             return []
         raise ValueError(
-            "Trip table is missing expected columns: "
-            f"{list(trip_dataframe.columns)}; missing {missing_columns}"
+            f"Trip table is missing expected columns: {headers}; missing {missing_columns}"
         )
 
-    linked_trip_rows = trip_dataframe[list(REQUIRED_TRIP_COLUMNS)].to_dict(orient="records")
+    linked_trip_rows = trip_dataframe.to_dict(orient="records")
     return [parse_trip_row(linked_cells) for linked_cells in linked_trip_rows]
