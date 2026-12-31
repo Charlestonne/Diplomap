@@ -1,9 +1,11 @@
 """Airflow graph for the Wikipedia diplomatic-trips pipeline"""
 
 from datetime import timedelta
+import logging
 
 from airflow.providers.standard.operators.empty import EmptyOperator
 from airflow.sdk import DAG, task
+from airflow.sdk.exceptions import AirflowFailException
 from pendulum import datetime
 
 from assets import wikipedia_landing
@@ -59,7 +61,8 @@ with DAG(
         qid_cache = Path("/data/cache/mediawiki_qids.json")
 
         leaders = load_inventory(inventory_file)
-        summaries = []
+        summaries, warnings, issues = [], [], []
+        log = logging.getLogger("airflow.task")
         for page_path in saved_pages:
             page_directory = Path(page_path)
             page = load_raw_page(page_directory)
@@ -86,6 +89,17 @@ with DAG(
                         include_multilateral=True,
                     )
                     summaries.append(str(summary["output"]))
+                    warnings.extend(summary["warnings"])
+                    issues.extend(summary["issues"])
+        for warning in warnings:
+            log.warning(warning)
+        if issues:
+            # Every page is processed first so that the message lists all problems at once.
+            # A retry would give the same result: fail without retrying.
+            raise AirflowFailException(
+                f"{len(issues)} Wikipedia trip page(s) could not be read as expected:\n- "
+                + "\n- ".join(issues)
+            )
         if not leaders or not summaries:
             raise RuntimeError("Wikipedia pipeline produced no normalized visit collection")
         return summaries

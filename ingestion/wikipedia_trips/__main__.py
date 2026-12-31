@@ -51,6 +51,10 @@ def main():
         )
         print(f"Extracted: {summary['extracted']}; kept: {summary['normalized']}; "
               f"anomalies: {summary['anomalies']}; outside scope: {summary['excluded']}")
+        for warning in summary["warnings"]:
+            print(f"Warning: {warning}")
+        for issue in summary["issues"]:
+            print(f"Error: {issue}")
         print(summary["output"])
         return
     

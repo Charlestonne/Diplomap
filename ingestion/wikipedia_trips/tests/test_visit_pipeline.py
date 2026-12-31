@@ -137,6 +137,49 @@ def test_page_without_trip_table_is_saved_as_anomaly(tmp_path):
     anomalies = json.loads((summary['output'] / 'anomalies.json').read_text())
     assert anomalies[0]['error_code'] == 'no_compatible_trip_table'
     assert json.loads((summary['output'] / 'visits.json').read_text()) == []
+    # The reason is explicit and stops the pipeline: the headers found are named.
+    assert summary['warnings'] == []
+    assert len(summary['issues']) == 1 and "['Topic', 'Value']" in summary['issues'][0]
+
+
+def _summary_for(tmp_path, text, year=2025):
+    capture = save_raw_page(
+        'leader', {'title': 'Trips', 'language': 'en', 'years': [year]},
+        {'text': text, 'pageid': 10, 'revid': 20}, tmp_path / 'raw',
+    )
+    analysis_config = tmp_path / 'analysis.yaml'
+    analysis_config.write_text('start_date: "2024-12-17"\nend_date: "2025-03-14"\n', encoding='utf-8')
+    return normalize_saved_visit_dates(capture, 'Leader', year, output=tmp_path / 'normalized',
+                                       analysis_config=analysis_config)
+
+
+def _trip_table(dates):
+    rows = ''.join(f'<tr><td>France</td><td>Paris</td><td>{value}</td><td>Visit</td></tr>' for value in dates)
+    return ('<table class="wikitable"><tr><th>Country</th><th>Areas visited</th><th>Date(s)</th>'
+            f'<th>Details</th></tr>{rows}</table>')
+
+
+def test_a_missing_year_section_is_a_warning_not_an_issue(tmp_path):
+    summary = _summary_for(tmp_path, '<h2>2025</h2>' + _trip_table(['9 January']), year=2024)
+
+    assert summary['issues'] == []
+    assert len(summary['warnings']) == 1 and "No '2024' heading" in summary['warnings'][0]
+    anomalies = json.loads((summary['output'] / 'anomalies.json').read_text())
+    assert anomalies[0]['error_code'] == 'year_section_missing'
+
+
+def test_many_unreadable_dates_stop_the_pipeline(tmp_path):
+    summary = _summary_for(tmp_path, '<h2>2025</h2>' + _trip_table(['9 January', 'Jan the 9th', 'soon']))
+
+    assert len(summary['issues']) == 1 and "2 of 3 date cells" in summary['issues'][0]
+
+
+def test_a_few_unreadable_dates_are_only_reported(tmp_path):
+    dates = ['9 January', '10 January', '11 January', '12 January', '13 January', 'TBD']
+    summary = _summary_for(tmp_path, '<h2>2025</h2>' + _trip_table(dates))
+
+    assert summary['issues'] == []
+    assert len(summary['warnings']) == 1 and "1 of 6 date cells" in summary['warnings'][0]
 
 
 def test_cli_saved_html_through_qid_cache_and_output_files(tmp_path, monkeypatch, capsys):
